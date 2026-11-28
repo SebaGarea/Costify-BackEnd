@@ -7,7 +7,7 @@
 ![Node](https://img.shields.io/badge/Node.js-20-339933?logo=nodedotjs&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)
 ![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose-47A248?logo=mongodb&logoColor=white)
-![Gemini](https://img.shields.io/badge/IA-Google_Gemini-8E75B2?logo=google&logoColor=white)
+![Claude](https://img.shields.io/badge/IA-Claude_(Anthropic)-D97757?logo=anthropic&logoColor=white)
 [![Swagger](https://img.shields.io/badge/Docs-Swagger-85EA2D?logo=swagger&logoColor=black)](https://costify.duckdns.org/api-docs)
 ![Docker](https://img.shields.io/badge/Docker-Oracle_Cloud-2496ED?logo=docker&logoColor=white)
 ![Estado](https://img.shields.io/badge/Estado-En_producción-brightgreen)
@@ -76,7 +76,7 @@ flowchart LR
 - **Integración con Mercado Pago** (pausable): importa cobros y pagos por webhook con firma HMAC verificada y con una sincronización periódica, sin duplicados.
 
 ### 🤖 Asistente de IA
-- Chat con **streaming** sobre **Google Gemini** con **tool-calling**.
+- Chat con **streaming** sobre **Claude (Anthropic)** con **tool-calling**.
 - **Herramientas de lectura**: métricas, entregas próximas, productos, stock bajo, márgenes, comparación mensual, caja, clima, dólar y búsqueda web.
 - **Herramientas de escritura**: tareas, cobros, entregas, ventas, productos, lista de compras y movimientos de caja. Pide confirmación antes de las acciones importantes.
 - **Contexto real**: un resumen del negocio, la fecha de Argentina y el perfil del negocio se inyectan en cada consulta.
@@ -110,7 +110,7 @@ La autenticación pasó por una auditoría completa:
 | Categoría | Stack |
 |---|---|
 | **Core** | Node.js, Express 5, MongoDB, Mongoose |
-| **IA** | Google Gemini (`@google/generative-ai`) con tool-calling y streaming |
+| **IA** | Claude (`@anthropic-ai/sdk`) con tool-calling, búsqueda web y streaming |
 | **Auth** | Passport (local, JWT, Google OAuth 2.0), bcrypt |
 | **Pagos** | API de Mercado Pago + webhooks firmados (HMAC-SHA256) |
 | **Archivos** | Cloudinary, Multer |
@@ -132,7 +132,7 @@ flowchart LR
     C --> A[API Express<br/>Docker · Oracle Cloud]
     A --> DB[(MongoDB Atlas)]
     A --> CL[Cloudinary]
-    A --> G[Google Gemini]
+    A --> G[Claude API]
     A <-->|API + webhooks| MPG[Mercado Pago]
 ```
 
@@ -229,7 +229,9 @@ CLOUDINARY_API_KEY=...
 CLOUDINARY_API_SECRET=...
 
 # Asistente de IA
-GEMINI_API_KEY=...
+ANTHROPIC_API_KEY=...
+AI_MODEL_INTERNO=claude-haiku-5-5
+AI_MODEL_PUBLICO=claude-haiku-5-5
 
 # Mercado Pago (opcional)
 MP_ACCESS_TOKEN=...

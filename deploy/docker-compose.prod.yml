@@ -8,7 +8,7 @@
 #   - mongo-demo -> base de la demo, solo en la red interna "demo"
 #
 # La demo está AISLADA de producción: usa su propia base (mongo-demo), no
-# recibe .env.production y no tiene claves de Gemini, Google, MP ni Cloudinary.
+# recibe .env.production y no tiene claves de Anthropic, Google, MP ni Cloudinary.
 #
 # Uso (parado en la carpeta deploy/):
 #   docker compose -f docker-compose.prod.yml up -d --build
@@ -48,7 +48,7 @@ services:
       MONGO_URL: mongodb://mongo-demo:27017
       DB_NAME: costify_demo
       API_DOCS: "off"
-      GEMINI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
       MP_ACCESS_TOKEN: ""
       MP_WEBHOOK_SECRET: ""
       GOOGLE_CLIENT_ID: ""
