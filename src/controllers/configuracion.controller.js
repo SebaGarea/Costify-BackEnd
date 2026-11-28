@@ -1,10 +1,11 @@
-import { configuracionService } from "../services/configuracion.service.js";
+import { configuracionService, armarSetBot, sinCamposBot } from "../services/configuracion.service.js";
 
 export class ConfiguracionController {
   static async get(req, res, next) {
     try {
       const config = await configuracionService.get();
-      res.json(config);
+      // La sección "Bot de ventas" es solo para admin.
+      res.json(req.user?.role === "admin" ? config : sinCamposBot(config));
     } catch (error) {
       next(error);
     }
@@ -35,12 +36,24 @@ export class ConfiguracionController {
         updateData.porcentajesPlataformas = porcentajesPlataformas;
       }
 
+      // Bot de ventas (ya validado y restringido a admin en el router): $set parcial por rutas.
+      Object.assign(updateData, armarSetBot(req.body));
+
       if (Object.keys(updateData).length === 0) {
         return res.status(400).json({ error: "No hay datos para actualizar" });
       }
 
       const updated = await configuracionService.update(updateData);
       res.json(updated);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Lo que ve el bot: infoPublica e interruptores, con defaults. Solo admin.
+  static async getInfoPublica(req, res, next) {
+    try {
+      res.json(await configuracionService.getInfoPublica());
     } catch (error) {
       next(error);
     }
