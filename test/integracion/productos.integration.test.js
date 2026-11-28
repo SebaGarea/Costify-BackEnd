@@ -135,6 +135,34 @@ describe("Integración - Productos API", () => {
       expect(update.called).to.equal(false);
     });
 
+    it("POST sin plantilla (planillaCosto vacío) crea el producto sin ese campo", async () => {
+      const create = sandbox.stub(productoService, "createProducto").resolves({ _id: "507f1f77bcf86cd799439031" });
+
+      const res = await request(app)
+        .post("/api/productos")
+        .field("nombre", "Mesa")
+        .field("catalogo", "hogar")
+        .field("modelo", "m-123")
+        .field("precio", "10")
+        .field("planillaCosto", "");
+
+      expect(res.status).to.equal(201);
+      expect(create.firstCall.args[0]).to.not.have.property("planillaCosto");
+    });
+
+    it("PUT con planillaCosto vacío no toca la plantilla y con un id inválido responde 400", async () => {
+      sandbox.stub(productoService, "getProductoById").resolves({ _id: "507f1f77bcf86cd799439032", imagenesPublicIds: [] });
+      const update = sandbox.stub(productoService, "updateProducto").resolves({ _id: "507f1f77bcf86cd799439032" });
+
+      const ok = await request(app).put("/api/productos/507f1f77bcf86cd799439032").field("nombre", "Mesa").field("planillaCosto", "");
+      expect(ok.status).to.equal(200);
+      expect(update.firstCall.args[1]).to.not.have.property("planillaCosto");
+
+      const mal = await request(app).put("/api/productos/507f1f77bcf86cd799439032").field("planillaCosto", "abc");
+      expect(mal.status).to.equal(400);
+      expect(mal.body.errores[0].path).to.equal("planillaCosto");
+    });
+
     it("POST con un archivo que no es imagen responde 400 sin llegar al servicio", async () => {
       const create = sandbox.stub(productoService, "createProducto");
 
