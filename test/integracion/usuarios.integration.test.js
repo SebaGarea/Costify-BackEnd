@@ -39,7 +39,10 @@ describe("Integración - Usuarios API", () => {
     expect(res.body.status).to.equal("success");
     expect(res.body.usuarios).to.deep.equal([
       {
+        _id: "507f1f77bcf86cd799439060",
         nombre_completo: "Jane Doe",
+        first_name: "Jane",
+        last_name: "Doe",
         email: "jane@costify.com",
         rol: "admin",
       },
@@ -81,7 +84,10 @@ describe("Integración - Usuarios API", () => {
     expect(res.status).to.equal(200);
     expect(res.body.status).to.equal("success");
     expect(res.body.usuario).to.deep.equal({
+      _id: "507f1f77bcf86cd799439060",
       nombre_completo: "Jane Doe",
+      first_name: "Jane",
+      last_name: "Doe",
       email: "jane@costify.com",
       rol: "admin",
     });
@@ -124,7 +130,10 @@ describe("Integración - Usuarios API", () => {
     expect(res.status).to.equal(200);
     expect(res.body.status).to.equal("success");
     expect(res.body.usuario).to.deep.equal({
+      _id: "507f1f77bcf86cd799439060",
       nombre_completo: "Jane Doe",
+      first_name: "Jane",
+      last_name: "Doe",
       email: "jane@costify.com",
       rol: "admin",
     });

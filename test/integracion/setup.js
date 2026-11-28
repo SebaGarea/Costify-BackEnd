@@ -4,7 +4,7 @@ import passport from "passport";
 process.env.NODE_ENV = process.env.NODE_ENV || "test";
 
 const defaultAuthHandler = (req, _res, next) => {
-  req.user = { rol: "admin" };
+  req.user = { role: "admin" };
   next();
 };
 
