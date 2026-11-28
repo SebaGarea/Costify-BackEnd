@@ -94,6 +94,61 @@ describe("Integración - Productos API", () => {
     expect(res.body.errores[0].msg).to.exist;
   });
 
+  describe("formulario multipart (como lo manda el front)", () => {
+    it("POST valida los campos del multipart y crea el producto", async () => {
+      const create = sandbox.stub(productoService, "createProducto").resolves({ _id: "507f1f77bcf86cd799439031" });
+
+      const res = await request(app)
+        .post("/api/productos")
+        .field("nombre", "Mesa")
+        .field("catalogo", "hogar")
+        .field("modelo", "m-123")
+        .field("precio", "199.99");
+
+      expect(res.status).to.equal(201);
+      expect(create.firstCall.args[0]).to.include({ nombre: "Mesa", catalogo: "hogar", modelo: "m-123", precio: "199.99" });
+    });
+
+    it("POST multipart sin nombre responde 400 de validación", async () => {
+      const create = sandbox.stub(productoService, "createProducto");
+
+      const res = await request(app)
+        .post("/api/productos")
+        .field("catalogo", "hogar")
+        .field("modelo", "m-123")
+        .field("precio", "10");
+
+      expect(res.status).to.equal(400);
+      expect(res.body.errores.map((e) => e.path)).to.deep.equal(["nombre"]);
+      expect(create.called).to.equal(false);
+    });
+
+    it("PUT multipart con precio negativo responde 400", async () => {
+      const update = sandbox.stub(productoService, "updateProducto");
+
+      const res = await request(app)
+        .put("/api/productos/507f1f77bcf86cd799439032")
+        .field("precio", "-5");
+
+      expect(res.status).to.equal(400);
+      expect(res.body.errores[0].path).to.equal("precio");
+      expect(update.called).to.equal(false);
+    });
+
+    it("POST con un archivo que no es imagen responde 400 sin llegar al servicio", async () => {
+      const create = sandbox.stub(productoService, "createProducto");
+
+      const res = await request(app)
+        .post("/api/productos")
+        .field("nombre", "Mesa")
+        .attach("imagenes", Buffer.from("%PDF"), { filename: "plano.pdf", contentType: "application/pdf" });
+
+      expect(res.status).to.equal(400);
+      expect(res.body.mensaje).to.match(/no es una imagen válida/);
+      expect(create.called).to.equal(false);
+    });
+  });
+
   it("GET /api/productos/:id retorna 400 si el id es inválido", async () => {
     const res = await request(app).get("/api/productos/invalid-id");
 
