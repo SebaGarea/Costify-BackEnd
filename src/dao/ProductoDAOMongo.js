@@ -42,6 +42,11 @@ export class ProductoDAOMongo {
       .lean();
   }
 
+  // Producto que ya tiene asignada esa plantilla (o null).
+  static async getByPlanilla(planillaId) {
+    return await ProductoModel.findOne({ planillaCosto: planillaId }).select('nombre').lean();
+  }
+
   static async delete(id) {
     return await ProductoModel.findByIdAndDelete(id).lean();
   }
