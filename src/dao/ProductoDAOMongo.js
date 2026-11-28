@@ -1,5 +1,13 @@
 import { ProductoModel } from './models/index.js';
 
+// planillaCosto: null significa "desvincular la plantilla": se borra el campo ($unset).
+export const armarUpdate = (data = {}) => {
+  if (data.planillaCosto !== null) return data;
+  const resto = { ...data };
+  delete resto.planillaCosto;
+  return { $set: resto, $unset: { planillaCosto: 1 } };
+};
+
 export class ProductoDAOMongo {
   static async create(data) {
     return await ProductoModel.create(data);
@@ -29,7 +37,7 @@ export class ProductoDAOMongo {
   }
 
   static async update(id, data) {
-    return await ProductoModel.findByIdAndUpdate(id, data, { new: true })
+    return await ProductoModel.findByIdAndUpdate(id, armarUpdate(data), { new: true })
       .populate('planillaCosto')
       .lean();
   }

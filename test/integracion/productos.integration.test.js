@@ -150,13 +150,13 @@ describe("Integración - Productos API", () => {
       expect(create.firstCall.args[0]).to.not.have.property("planillaCosto");
     });
 
-    it("PUT con planillaCosto vacío no toca la plantilla y con un id inválido responde 400", async () => {
+    it("PUT con planillaCosto vacío desvincula la plantilla (null) y con un id inválido responde 400", async () => {
       sandbox.stub(productoService, "getProductoById").resolves({ _id: "507f1f77bcf86cd799439032", imagenesPublicIds: [] });
       const update = sandbox.stub(productoService, "updateProducto").resolves({ _id: "507f1f77bcf86cd799439032" });
 
       const ok = await request(app).put("/api/productos/507f1f77bcf86cd799439032").field("nombre", "Mesa").field("planillaCosto", "");
       expect(ok.status).to.equal(200);
-      expect(update.firstCall.args[1]).to.not.have.property("planillaCosto");
+      expect(update.firstCall.args[1]).to.include({ nombre: "Mesa", planillaCosto: null });
 
       const mal = await request(app).put("/api/productos/507f1f77bcf86cd799439032").field("planillaCosto", "abc");
       expect(mal.status).to.equal(400);

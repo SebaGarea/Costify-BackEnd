@@ -2,17 +2,21 @@ import {body, param, validationResult} from 'express-validator';
 import logger from '../../config/logger.js';
 
 // El formulario manda planillaCosto: "" cuando no se elige plantilla.
-// Se descarta para no romper el cast a ObjectId (en la edición, el vínculo actual no se toca).
-const limpiarPlanillaVacia = (req, _res, next) => {
-  if (req.body?.planillaCosto === "") delete req.body.planillaCosto;
+// - Alta: se descarta (producto sin plantilla).
+// - Edición: null = desvincular la plantilla (el DAO lo convierte en $unset).
+const limpiarPlanillaVacia = (modo) => (req, _res, next) => {
+  if (req.body?.planillaCosto === "") {
+    if (modo === "update") req.body.planillaCosto = null;
+    else delete req.body.planillaCosto;
+  }
   next();
 };
 
 const validacionPlanilla = () =>
-  body("planillaCosto").optional().isMongoId().withMessage("La plantilla de costos no es válida");
+  body("planillaCosto").optional({ values: "null" }).isMongoId().withMessage("La plantilla de costos no es válida");
 
 export const validacionCreateProducto = [
-  limpiarPlanillaVacia,
+  limpiarPlanillaVacia("create"),
   body("nombre").notEmpty().withMessage("El nombre es obligatorio"),
   body("catalogo").notEmpty().withMessage("El catálogo es obligatorio"),
   body("modelo").notEmpty().withMessage("El modelo es obligatorio"),
@@ -30,7 +34,7 @@ export const validacionCreateProducto = [
 
 export const validacionUpdateProducto = [
   param("id").isMongoId().withMessage("ID inválido"),
-  limpiarPlanillaVacia,
+  limpiarPlanillaVacia("update"),
   body("nombre").optional().notEmpty().withMessage("El nombre es obligatorio"),
   body("catalogo").optional().notEmpty().withMessage("El catálogo es obligatorio"),
   body("modelo").optional().notEmpty().withMessage("El modelo es obligatorio"),
