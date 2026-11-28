@@ -177,6 +177,106 @@ describe("Integración - Productos API", () => {
     });
   });
 
+  describe("campos del bot de ventas", () => {
+    const ID = "507f1f77bcf86cd799439032";
+    const altaBase = (req) =>
+      req.field("nombre", "Mesa").field("catalogo", "hogar").field("modelo", "m-123").field("precio", "100");
+
+    it("POST multipart convierte días a número y visibleEnBot a booleano", async () => {
+      const create = sandbox.stub(productoService, "createProducto").resolves({ _id: ID });
+
+      const res = await altaBase(request(app).post("/api/productos"))
+        .field("descripcionBot", "Mesa de hierro")
+        .field("diasEntregaConStock", "3")
+        .field("diasFabricacion", "15")
+        .field("visibleEnBot", "false")
+        .field("variante", "Paraiso");
+
+      expect(res.status).to.equal(201);
+      expect(create.firstCall.args[0]).to.include({
+        descripcionBot: "Mesa de hierro",
+        diasEntregaConStock: 3,
+        diasFabricacion: 15,
+        visibleEnBot: false,
+        variante: "Paraiso",
+      });
+    });
+
+    it("POST multipart sin los campos nuevos sigue funcionando", async () => {
+      const create = sandbox.stub(productoService, "createProducto").resolves({ _id: ID });
+
+      const res = await altaBase(request(app).post("/api/productos"));
+
+      expect(res.status).to.equal(201);
+      expect(create.firstCall.args[0]).to.not.have.any.keys("diasEntregaConStock", "visibleEnBot", "diasFabricacion");
+    });
+
+    it("POST multipart descarta los vacíos para que apliquen los defaults", async () => {
+      const create = sandbox.stub(productoService, "createProducto").resolves({ _id: ID });
+
+      const res = await altaBase(request(app).post("/api/productos"))
+        .field("diasEntregaConStock", "")
+        .field("diasFabricacion", "")
+        .field("visibleEnBot", "")
+        .field("variante", "");
+
+      expect(res.status).to.equal(201);
+      expect(create.firstCall.args[0]).to.not.have.any.keys("diasEntregaConStock", "diasFabricacion", "visibleEnBot", "variante");
+    });
+
+    it("PUT con visibleEnBot inválido y días negativos responde 400", async () => {
+      const update = sandbox.stub(productoService, "updateProducto");
+
+      const res = await request(app)
+        .put(`/api/productos/${ID}`)
+        .field("visibleEnBot", "quizas")
+        .field("diasEntregaConStock", "-1")
+        .field("diasFabricacion", "2.5");
+
+      expect(res.status).to.equal(400);
+      expect(res.body.errores.map((e) => e.path)).to.have.members(["visibleEnBot", "diasEntregaConStock", "diasFabricacion"]);
+      expect(update.called).to.equal(false);
+    });
+
+    it("POST rechaza una variante o descripción demasiado larga", async () => {
+      const res = await altaBase(request(app).post("/api/productos"))
+        .field("variante", "x".repeat(51))
+        .field("descripcionBot", "x".repeat(1001));
+
+      expect(res.status).to.equal(400);
+      expect(res.body.errores.map((e) => e.path)).to.have.members(["variante", "descripcionBot"]);
+    });
+
+    it("PUT válido: vacío en diasFabricacion lo borra y en diasEntregaConStock se ignora", async () => {
+      sandbox.stub(productoService, "getProductoById").resolves({ _id: ID, imagenesPublicIds: [] });
+      const update = sandbox.stub(productoService, "updateProducto").resolves({ _id: ID });
+
+      const res = await request(app)
+        .put(`/api/productos/${ID}`)
+        .field("visibleEnBot", "true")
+        .field("diasEntregaConStock", "")
+        .field("diasFabricacion", "")
+        .field("variante", "");
+
+      expect(res.status).to.equal(200);
+      const data = update.firstCall.args[1];
+      expect(data).to.include({ visibleEnBot: true, diasFabricacion: null, variante: "" });
+      expect(data).to.not.have.property("diasEntregaConStock");
+    });
+
+    it("PUT JSON con booleano y número nativos también valida", async () => {
+      sandbox.stub(productoService, "getProductoById").resolves({ _id: ID, imagenesPublicIds: [] });
+      const update = sandbox.stub(productoService, "updateProducto").resolves({ _id: ID });
+
+      const res = await request(app)
+        .put(`/api/productos/${ID}`)
+        .send({ visibleEnBot: false, diasEntregaConStock: 0 });
+
+      expect(res.status).to.equal(200);
+      expect(update.firstCall.args[1]).to.include({ visibleEnBot: false, diasEntregaConStock: 0 });
+    });
+  });
+
   it("GET /api/productos/:id retorna 400 si el id es inválido", async () => {
     const res = await request(app).get("/api/productos/invalid-id");
 
