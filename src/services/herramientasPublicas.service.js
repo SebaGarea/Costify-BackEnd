@@ -4,6 +4,7 @@ import { configuracionService } from "./configuracion.service.js";
 import { attachPrecioActual } from "./producto.service.js";
 import { ProductoPublicoDTO } from "../dtos/productoPublico.dto.js";
 import { SECCIONES_INFO_PUBLICA } from "../dao/models/ConfiguracionSchema.js";
+import { MOTIVOS_DERIVACION_IA } from "../dao/models/ConversacionSchema.js";
 import logger from "../config/logger.js";
 
 // Herramientas del bot de ventas (asistente PÚBLICO). Todas de solo lectura sobre Costify:
@@ -17,7 +18,7 @@ const MAX_PALABRAS_BUSQUEDA = 5;
 const MAX_LARGO_RESUMEN = 1000;
 
 export const TEMAS_INFO = [...SECCIONES_INFO_PUBLICA, "faq", "todo"];
-export const MOTIVOS_DERIVACION = ["pide_humano", "a_medida", "reclamo", "compra", "fuera_de_alcance", "no_resuelto"];
+export const MOTIVOS_DERIVACION = MOTIVOS_DERIVACION_IA;
 
 // --- Búsqueda: regex escapado e insensible a tildes, cada palabra tiene que aparecer en algún campo ---
 

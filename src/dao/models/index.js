@@ -9,3 +9,4 @@ export * from "./TareasSchema.js";
 export * from "./EventoCalendarioSchema.js";
 export * from "./ChatMessageSchema.js";
 export * from "./CajaSchema.js";
+export * from "./ConversacionSchema.js";
