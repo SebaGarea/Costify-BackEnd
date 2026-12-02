@@ -9,7 +9,7 @@ const toPlain = (doc) => {
 const sumValues = (entries = {}) =>
   Object.values(entries).reduce((total, value) => total + Number(value || 0), 0);
 
-const attachPrecioActual = async (producto) => {
+export const attachPrecioActual = async (producto) => {
   if (!producto) return producto;
   const plainProducto = toPlain(producto);
   const { planillaCosto: originalPlanilla, ...restoProducto } = plainProducto;

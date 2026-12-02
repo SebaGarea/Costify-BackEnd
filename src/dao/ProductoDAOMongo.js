@@ -8,6 +8,8 @@ export const armarUpdate = (data = {}) => {
   return { $set: resto, $unset: { planillaCosto: 1 } };
 };
 
+export const FILTRO_PUBLICO = { activo: { $ne: false }, visibleEnBot: { $ne: false } };
+
 export class ProductoDAOMongo {
   static async create(data) {
     return await ProductoModel.create(data);
@@ -45,6 +47,23 @@ export class ProductoDAOMongo {
   // Producto que ya tiene asignada esa plantilla (o null).
   static async getByPlanilla(planillaId) {
     return await ProductoModel.findOne({ planillaCosto: planillaId }).select('nombre').lean();
+  }
+
+  // --- Bot de ventas: solo productos activos y visibles en el bot ---
+  // (los documentos viejos sin esos campos cuentan como activos y visibles)
+
+  static async buscarPublicos(filtro = {}, limite = 8) {
+    return await ProductoModel.find({ ...filtro, ...FILTRO_PUBLICO })
+      .populate('planillaCosto')
+      .sort({ nombre: 1 })
+      .limit(limite)
+      .lean();
+  }
+
+  static async getPublicoById(id) {
+    return await ProductoModel.findOne({ _id: id, ...FILTRO_PUBLICO })
+      .populate('planillaCosto')
+      .lean();
   }
 
   static async delete(id) {
