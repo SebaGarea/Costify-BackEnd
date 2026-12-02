@@ -55,28 +55,24 @@ const buildVentaSnapshotPayload = async ({ productoDoc, precioManual }) => {
 // ---------- Stock de productos ----------
 const idDe = (ref) => (ref && typeof ref === "object" && ref._id ? ref._id : ref) || null;
 
-const errorStock = (mensaje) => {
-  const e = new Error(mensaje);
-  e.status = 400;
-  return e;
-};
-
-// Descuenta de forma atómica: solo si alcanza el stock (nunca queda negativo,
-// aunque dos ventas se carguen al mismo tiempo).
-const descontarStock = async (productoId, unidades) => {
-  if (!productoId || !(unidades > 0)) return;
-  const ok = await ProductoModel.findOneAndUpdate(
-    { _id: productoId, stock: { $gte: unidades } },
-    { $inc: { stock: -unidades } },
-    { new: true }
-  );
-  if (!ok) {
-    const prod = await ProductoModel.findById(productoId).select("nombre stock").lean();
-    if (!prod) throw errorStock("Producto no encontrado");
-    throw errorStock(
-      `Stock insuficiente de "${prod.nombre}": quedan ${prod.stock ?? 0} y la venta necesita ${unidades}.`
+// Descuenta hasta `maximo` unidades con lo que haya en stock (nunca queda
+// negativo). Lo que falta se fabrica. Devuelve cuántas se descontaron.
+// Es atómico: si otra venta cambió el stock en el medio, reintenta.
+const descontarHasta = async (productoId, maximo) => {
+  if (!productoId || !(maximo > 0)) return 0;
+  for (let intento = 0; intento < 20; intento += 1) {
+    const prod = await ProductoModel.findById(productoId).select("stock").lean();
+    if (!prod) return 0;
+    const actual = Math.max(0, Number(prod.stock || 0));
+    const tomar = Math.min(actual, maximo);
+    if (tomar <= 0) return 0;
+    const ok = await ProductoModel.updateOne(
+      { _id: productoId, stock: prod.stock },
+      { $inc: { stock: -tomar } }
     );
+    if (ok.modifiedCount === 1) return tomar;
   }
+  return 0;
 };
 
 const devolverStock = async (productoId, unidades) => {
@@ -84,27 +80,31 @@ const devolverStock = async (productoId, unidades) => {
   await ProductoModel.updateOne({ _id: productoId }, { $inc: { stock: unidades } });
 };
 
-// Lleva el stock del estado anterior de la venta al nuevo. Devuelve una función
-// para deshacerlo si después falla el guardado de la venta.
+// Lleva el stock del estado anterior de la venta al nuevo. Devuelve cuántas
+// unidades quedan descontadas y una función para deshacerlo si después falla
+// el guardado de la venta.
 const moverStock = async ({ antesProducto, antesUnidades, despuesProducto, despuesUnidades }) => {
   const mismo = antesProducto && despuesProducto && String(antesProducto) === String(despuesProducto);
   if (mismo) {
-    const delta = despuesUnidades - antesUnidades;
-    if (delta > 0) await descontarStock(despuesProducto, delta);
-    if (delta < 0) await devolverStock(despuesProducto, -delta);
-    return () =>
-      delta > 0 ? devolverStock(despuesProducto, delta) : delta < 0 ? descontarStock(despuesProducto, -delta) : null;
+    if (despuesUnidades <= antesUnidades) {
+      const devuelto = antesUnidades - despuesUnidades;
+      await devolverStock(despuesProducto, devuelto);
+      return {
+        descontado: despuesUnidades,
+        deshacer: () => descontarHasta(despuesProducto, devuelto),
+      };
+    }
+    const tomado = await descontarHasta(despuesProducto, despuesUnidades - antesUnidades);
+    return { descontado: antesUnidades + tomado, deshacer: () => devolverStock(despuesProducto, tomado) };
   }
   await devolverStock(antesProducto, antesUnidades);
-  try {
-    await descontarStock(despuesProducto, despuesUnidades);
-  } catch (error) {
-    await descontarStock(antesProducto, antesUnidades).catch(() => {});
-    throw error;
-  }
-  return async () => {
-    await devolverStock(despuesProducto, despuesUnidades);
-    await descontarStock(antesProducto, antesUnidades).catch(() => {});
+  const tomado = await descontarHasta(despuesProducto, despuesUnidades);
+  return {
+    descontado: tomado,
+    deshacer: async () => {
+      await devolverStock(despuesProducto, tomado);
+      await descontarHasta(antesProducto, antesUnidades);
+    },
   };
 };
 
@@ -177,17 +177,14 @@ class VentasService {
         updatedBy: userId || null,
       };
 
-      // Stock: si viene descontarStock se respeta (true exige que alcance);
-      // si no viene (p. ej. el asistente IA), se descuenta solo cuando alcanza.
-      let unidadesStock = 0;
-      if (hasProducto && estadoInicial !== "cancelada") {
-        const pedido = typeof data.descontarStock === "undefined" ? null : aBooleano(data.descontarStock);
-        const alcanza = Number(producto.stock || 0) >= cantidad;
-        if (pedido === true || (pedido === null && alcanza)) unidadesStock = cantidad;
-      }
-      ventaLimpia.descuentaStock = unidadesStock > 0;
+      // Stock: por defecto se descuenta lo que haya (lo que falta se fabrica).
+      // Solo con descontarStock=false la venta no toca el stock.
+      const quiereDescontar =
+        hasProducto && estadoInicial !== "cancelada" &&
+        (typeof data.descontarStock === "undefined" || aBooleano(data.descontarStock));
+      const unidadesStock = quiereDescontar ? await descontarHasta(producto._id, cantidad) : 0;
+      ventaLimpia.descuentaStock = Boolean(quiereDescontar);
       ventaLimpia.stockDescontado = unidadesStock;
-      await descontarStock(producto?._id, unidadesStock);
 
       let nuevaVenta;
       try {
@@ -388,13 +385,24 @@ class VentasService {
       merged.descuentaStock && despuesProducto && merged.estado !== 'cancelada'
         ? Number(merged.cantidad || 0)
         : 0;
-    const deshacerStock = await moverStock({
-      antesProducto: idDe(actual.producto),
-      antesUnidades: Number(actual.stockDescontado || 0),
-      despuesProducto,
-      despuesUnidades,
-    });
-    merged.stockDescontado = despuesUnidades;
+    const antesProducto = idDe(actual.producto);
+    const antesUnidades = Number(actual.stockDescontado || 0);
+    const antesObjetivo =
+      actual.descuentaStock && antesProducto && actual.estado !== 'cancelada'
+        ? Number(actual.cantidad || 0)
+        : 0;
+    // Solo se toca el stock si cambió algo que lo afecta (producto, cantidad,
+    // cancelación o la casilla). Así, cobrar o despachar no mueve el stock.
+    const cambioStock =
+      String(antesProducto || '') !== String(despuesProducto || '') || antesObjetivo !== despuesUnidades;
+    let deshacerStock = null;
+    if (cambioStock) {
+      const r = await moverStock({ antesProducto, antesUnidades, despuesProducto, despuesUnidades });
+      merged.stockDescontado = r.descontado;
+      deshacerStock = r.deshacer;
+    } else {
+      merged.stockDescontado = antesUnidades;
+    }
 
     let updatedVenta;
     try {
