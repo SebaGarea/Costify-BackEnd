@@ -173,6 +173,9 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
     return aHistorialIA(await dao.ultimosMensajes(conversacionId, limite));
   },
 
+  /** Mensajes del cliente desde una fecha (límite por cliente, A9). */
+  contarMensajesCliente: (conversacionId, desde) => dao.contarMensajesDesde(conversacionId, "cliente", desde),
+
   getById: (id) => dao.getById(id),
   listar: (filtros) => dao.listar(filtros),
   ultimosMensajes: (id, limite) => dao.ultimosMensajes(id, limite),

@@ -15,6 +15,7 @@ export const MOTIVOS_DERIVACION_FIJOS = [
   "error_ia", // la IA falló o no respondió
   "respuesta_humana", // alguien respondió desde la app (eco de Meta)
   "manual", // se pasó a humano desde Costify
+  "limite_mensajes", // el cliente superó el límite de mensajes por hora
 ];
 export const MOTIVOS_DERIVACION = [...MOTIVOS_DERIVACION_IA, ...MOTIVOS_DERIVACION_FIJOS];
 
