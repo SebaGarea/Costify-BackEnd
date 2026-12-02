@@ -41,6 +41,11 @@ const VentasSchema = new Schema(
       required: false, // Puede ser opcional si no siempre hay plantilla asociada
     },
     cantidad: { type: Number, required: true },
+    // Venta de un producto que ya estaba hecho: descuenta unidades del stock.
+    // descuentaStock = la intención; stockDescontado = cuánto se descontó de verdad
+    // (para devolverlo exacto si se cancela, se edita o se borra la venta).
+    descuentaStock: { type: Boolean, default: false },
+    stockDescontado: { type: Number, default: 0 },
     precioManual: { type: Number, default: null },
     descripcion: { type: String },
     valorEnvio: { type: Number, default: 0 },
