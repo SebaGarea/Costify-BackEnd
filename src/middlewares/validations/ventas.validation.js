@@ -9,6 +9,7 @@ export const validacionCreateVenta = [
     .isMongoId()
     .withMessage("El productoId debe ser válido"),
   body("cantidad").isInt({ min: 1 }).withMessage("La cantidad debe ser mayor a cero"),
+  body("descontarStock").optional().isBoolean().withMessage("descontarStock debe ser verdadero o falso"),
   body("valorEnvio").optional().isFloat({ min: 0 }).withMessage("El valor de envío debe ser positivo"),
   body("seña").optional().isFloat({ min: 0 }).withMessage("La seña debe ser positiva"),
   body("estado").optional().isIn(["pendiente", "en_proceso", "finalizada", "despachada", "cancelada"]).withMessage("Estado inválido"),
@@ -31,6 +32,7 @@ export const validacionUpdateVenta = [
     .isMongoId()
     .withMessage("El productoId debe ser válido"),
   body("cantidad").optional().isInt({ min: 1 }).withMessage("La cantidad debe ser mayor a cero"),
+  body("descontarStock").optional().isBoolean().withMessage("descontarStock debe ser verdadero o falso"),
   body("valorEnvio").optional().isFloat({ min: 0 }).withMessage("El valor de envío debe ser positivo"),
   body("seña").optional().isFloat({ min: 0 }).withMessage("La seña debe ser positiva"),
   body("estado").optional().isIn(["pendiente", "en_proceso", "finalizada", "despachada", "cancelada"]).withMessage("Estado inválido"),

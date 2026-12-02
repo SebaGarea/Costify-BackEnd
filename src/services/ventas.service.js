@@ -52,6 +52,64 @@ const buildVentaSnapshotPayload = async ({ productoDoc, precioManual }) => {
   return snapshot;
 };
 
+// ---------- Stock de productos ----------
+const idDe = (ref) => (ref && typeof ref === "object" && ref._id ? ref._id : ref) || null;
+
+const errorStock = (mensaje) => {
+  const e = new Error(mensaje);
+  e.status = 400;
+  return e;
+};
+
+// Descuenta de forma atómica: solo si alcanza el stock (nunca queda negativo,
+// aunque dos ventas se carguen al mismo tiempo).
+const descontarStock = async (productoId, unidades) => {
+  if (!productoId || !(unidades > 0)) return;
+  const ok = await ProductoModel.findOneAndUpdate(
+    { _id: productoId, stock: { $gte: unidades } },
+    { $inc: { stock: -unidades } },
+    { new: true }
+  );
+  if (!ok) {
+    const prod = await ProductoModel.findById(productoId).select("nombre stock").lean();
+    if (!prod) throw errorStock("Producto no encontrado");
+    throw errorStock(
+      `Stock insuficiente de "${prod.nombre}": quedan ${prod.stock ?? 0} y la venta necesita ${unidades}.`
+    );
+  }
+};
+
+const devolverStock = async (productoId, unidades) => {
+  if (!productoId || !(unidades > 0)) return;
+  await ProductoModel.updateOne({ _id: productoId }, { $inc: { stock: unidades } });
+};
+
+// Lleva el stock del estado anterior de la venta al nuevo. Devuelve una función
+// para deshacerlo si después falla el guardado de la venta.
+const moverStock = async ({ antesProducto, antesUnidades, despuesProducto, despuesUnidades }) => {
+  const mismo = antesProducto && despuesProducto && String(antesProducto) === String(despuesProducto);
+  if (mismo) {
+    const delta = despuesUnidades - antesUnidades;
+    if (delta > 0) await descontarStock(despuesProducto, delta);
+    if (delta < 0) await devolverStock(despuesProducto, -delta);
+    return () =>
+      delta > 0 ? devolverStock(despuesProducto, delta) : delta < 0 ? descontarStock(despuesProducto, -delta) : null;
+  }
+  await devolverStock(antesProducto, antesUnidades);
+  try {
+    await descontarStock(despuesProducto, despuesUnidades);
+  } catch (error) {
+    await descontarStock(antesProducto, antesUnidades).catch(() => {});
+    throw error;
+  }
+  return async () => {
+    await devolverStock(despuesProducto, despuesUnidades);
+    await descontarStock(antesProducto, antesUnidades).catch(() => {});
+  };
+};
+
+const aBooleano = (v) => v === true || v === "true";
+
 class VentasService {
   constructor(dao) {
     this.dao = dao;
@@ -119,7 +177,25 @@ class VentasService {
         updatedBy: userId || null,
       };
 
-      const nuevaVenta = await this.dao.create(ventaLimpia);
+      // Stock: si viene descontarStock se respeta (true exige que alcance);
+      // si no viene (p. ej. el asistente IA), se descuenta solo cuando alcanza.
+      let unidadesStock = 0;
+      if (hasProducto && estadoInicial !== "cancelada") {
+        const pedido = typeof data.descontarStock === "undefined" ? null : aBooleano(data.descontarStock);
+        const alcanza = Number(producto.stock || 0) >= cantidad;
+        if (pedido === true || (pedido === null && alcanza)) unidadesStock = cantidad;
+      }
+      ventaLimpia.descuentaStock = unidadesStock > 0;
+      ventaLimpia.stockDescontado = unidadesStock;
+      await descontarStock(producto?._id, unidadesStock);
+
+      let nuevaVenta;
+      try {
+        nuevaVenta = await this.dao.create(ventaLimpia);
+      } catch (error) {
+        await devolverStock(producto?._id, unidadesStock);
+        throw error;
+      }
       return nuevaVenta;
     } catch (error) {
       console.error("Error al crear la venta:", error);
@@ -304,15 +380,42 @@ class VentasService {
       merged.updatedBy = userId;
     }
 
-    const updatedVenta = await this.dao.update(id, merged);
+    // Stock: lo descontado tiene que coincidir con el estado final de la venta
+    // (producto, cantidad, si descuenta y si está cancelada).
+    if (typeof data.descontarStock !== 'undefined') merged.descuentaStock = aBooleano(data.descontarStock);
+    const despuesProducto = idDe(merged.producto);
+    const despuesUnidades =
+      merged.descuentaStock && despuesProducto && merged.estado !== 'cancelada'
+        ? Number(merged.cantidad || 0)
+        : 0;
+    const deshacerStock = await moverStock({
+      antesProducto: idDe(actual.producto),
+      antesUnidades: Number(actual.stockDescontado || 0),
+      despuesProducto,
+      despuesUnidades,
+    });
+    merged.stockDescontado = despuesUnidades;
+
+    let updatedVenta;
+    try {
+      updatedVenta = await this.dao.update(id, merged);
+    } catch (error) {
+      await deshacerStock?.();
+      throw error;
+    }
     return updatedVenta;
   } catch (error) {
-    throw new Error(`Error al actualizar la venta: ${error.message}`);
+    const e = new Error(error.status === 400 ? error.message : `Error al actualizar la venta: ${error.message}`);
+    e.status = error.status;
+    throw e;
   }
 }
 
 async deleteVenta(id) {
-    return await this.dao.delete(id);
+    const borrada = await this.dao.delete(id);
+    // La venta ya no existe: las unidades vuelven al stock.
+    if (borrada) await devolverStock(idDe(borrada.producto), Number(borrada.stockDescontado || 0));
+    return borrada;
   }
 }
 export const ventasService = new VentasService(VentasDAOMongo);
