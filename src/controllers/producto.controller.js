@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import logger from '../config/logger.js';
 import { productoService, uploadProductImages, deleteCloudinaryAssets } from '../services/index.js';
+import { catalogoBotService } from '../services/catalogoBot.service.js';
 
 export const productoController = {
   async create(req, res, next) {
@@ -43,6 +44,16 @@ export const productoController = {
       res.json(productos);
     } catch (error) {
       logger.error('Error al obtener los productos', { error });
+      next(error);
+    }
+  },
+
+  // Catálogo del bot: cada producto con lo que le falta y cómo lo ve el cliente.
+  async getCatalogoBot(req, res, next) {
+    try {
+      res.json(await catalogoBotService.getCatalogo());
+    } catch (error) {
+      logger.error('Error al armar el catálogo del bot', { error: error.message });
       next(error);
     }
   },
