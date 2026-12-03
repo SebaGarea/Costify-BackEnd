@@ -14,7 +14,8 @@ describe("ProductoService", () => {
       getByCatalogo: sinon.stub(),
       getByModelo: sinon.stub(),
       update: sinon.stub(),
-      delete: sinon.stub()
+      delete: sinon.stub(),
+      getByPlanilla: sinon.stub().resolves(null)
     };
     service = new ProductoService(daoMock);
   });
@@ -80,5 +81,58 @@ describe("ProductoService", () => {
     const result = await service.deleteProducto("1");
     expect(result).to.be.true;
     expect(daoMock.delete.calledOnceWith("1")).to.be.true;
+  });
+
+  describe("plantilla única por producto", () => {
+    const P = "507f1f77bcf86cd799439099";
+
+    it("update con una plantilla libre guarda", async () => {
+      daoMock.update.resolves({ _id: "1", planillaCosto: null });
+      await service.updateProducto("1", { planillaCosto: P });
+      expect(daoMock.getByPlanilla.calledOnceWith(P)).to.be.true;
+      expect(daoMock.update.calledOnce).to.be.true;
+    });
+
+    it("update con la plantilla que ya tiene el mismo producto guarda", async () => {
+      daoMock.getByPlanilla.resolves({ _id: "1", nombre: "Mesa" });
+      daoMock.update.resolves({ _id: "1" });
+      await service.updateProducto("1", { planillaCosto: P });
+      expect(daoMock.update.calledOnce).to.be.true;
+    });
+
+    it("update con la plantilla de otro producto: 409 con su nombre y no guarda", async () => {
+      daoMock.getByPlanilla.resolves({ _id: "2", nombre: "Portón" });
+      const err = await service.updateProducto("1", { planillaCosto: P }).catch((e) => e);
+      expect(err.status).to.equal(409);
+      expect(err.message).to.match(/asignada al producto "Portón"/);
+      expect(daoMock.update.called).to.be.false;
+    });
+
+    it("create con la plantilla de otro producto: 409", async () => {
+      daoMock.getByPlanilla.resolves({ _id: "2", nombre: "Portón" });
+      const err = await service.createProducto({ nombre: "Reja", planillaCosto: P }).catch((e) => e);
+      expect(err.status).to.equal(409);
+      expect(daoMock.create.called).to.be.false;
+    });
+
+    it("sin plantilla o desvinculando (null) no consulta", async () => {
+      daoMock.update.resolves({ _id: "1" });
+      await service.updateProducto("1", { planillaCosto: null });
+      await service.updateProducto("1", { nombre: "Mesa" });
+      expect(daoMock.getByPlanilla.called).to.be.false;
+    });
+
+    it("si el índice rechaza por carrera (E11000) responde 409", async () => {
+      daoMock.update.rejects(Object.assign(new Error("E11000"), { code: 11000, keyPattern: { planillaCosto: 1 } }));
+      const err = await service.updateProducto("1", { planillaCosto: P }).catch((e) => e);
+      expect(err.status).to.equal(409);
+    });
+
+    it("otros errores de la base se propagan igual", async () => {
+      const original = new Error("se cayó la base");
+      daoMock.update.rejects(original);
+      const err = await service.updateProducto("1", { planillaCosto: P }).catch((e) => e);
+      expect(err).to.equal(original);
+    });
   });
 });

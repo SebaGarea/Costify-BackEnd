@@ -34,6 +34,31 @@
  *           type: number
  *         stock:
  *           type: number
+ *         descripcionBot:
+ *           type: string
+ *           maxLength: 1000
+ *           description: Texto para clientes del bot de ventas. Si está vacío se usa descripcion.
+ *         diasEntregaConStock:
+ *           type: integer
+ *           minimum: 0
+ *           maximum: 365
+ *           default: 2
+ *           description: Días para despachar si hay stock (0 o 1 = inmediato).
+ *         diasFabricacion:
+ *           type: integer
+ *           minimum: 0
+ *           maximum: 365
+ *           nullable: true
+ *           description: Días para fabricarlo a pedido si no hay stock. Vacío = no informado.
+ *         visibleEnBot:
+ *           type: boolean
+ *           default: true
+ *           description: Si es false el bot no ofrece el producto (sigue activo en Costify).
+ *         variante:
+ *           type: string
+ *           maxLength: 50
+ *           example: paraiso
+ *           description: Madera o terminación, para agrupar variantes de un mismo modelo. Se guarda en minúscula.
  */
 
 /**
@@ -61,7 +86,7 @@
  *                 type: array
  *                 items:
  *                   type: string
- *                 description: Archivos de imagen
+ *                 description: Archivos de imagen (hasta 10, máximo 5 MB cada uno, JPG, PNG o WEBP)
  *               catalogo:
  *                 type: string
  *               modelo:
@@ -70,6 +95,31 @@
  *                 type: number
  *               stock:
  *                 type: number
+ *               descripcionBot:
+ *                 type: string
+ *                 maxLength: 1000
+ *                 description: Texto para clientes del bot de ventas. Si está vacío se usa descripcion.
+ *               diasEntregaConStock:
+ *                 type: integer
+ *                 minimum: 0
+ *                 maximum: 365
+ *                 default: 2
+ *                 description: Días para despachar si hay stock (0 o 1 = inmediato).
+ *               diasFabricacion:
+ *                 type: integer
+ *                 minimum: 0
+ *                 maximum: 365
+ *                 nullable: true
+ *                 description: Días para fabricarlo a pedido si no hay stock. Vacío = no informado.
+ *               visibleEnBot:
+ *                 type: boolean
+ *                 default: true
+ *                 description: Si es false el bot no ofrece el producto (sigue activo en Costify).
+ *               variante:
+ *                 type: string
+ *                 maxLength: 50
+ *                 example: paraiso
+ *                 description: Madera o terminación, para agrupar variantes de un mismo modelo. Se guarda en minúscula.
  *     responses:
  *       201:
  *         description: Producto creado exitosamente
@@ -78,7 +128,7 @@
  *             schema:
  *               $ref: '#/components/schemas/Producto'
  *       400:
- *         description: Datos inválidos
+ *         description: Datos inválidos o imágenes fuera de los límites
  */
 
 /**
@@ -214,7 +264,7 @@
  *                 type: array
  *                 items:
  *                   type: string
- *                 description: Archivos de imagen
+ *                 description: Archivos de imagen (hasta 10, máximo 5 MB cada uno, JPG, PNG o WEBP)
  *               catalogo:
  *                 type: string
  *               modelo:
@@ -223,6 +273,31 @@
  *                 type: number
  *               stock:
  *                 type: number
+ *               descripcionBot:
+ *                 type: string
+ *                 maxLength: 1000
+ *                 description: Texto para clientes del bot de ventas. Si está vacío se usa descripcion.
+ *               diasEntregaConStock:
+ *                 type: integer
+ *                 minimum: 0
+ *                 maximum: 365
+ *                 default: 2
+ *                 description: Días para despachar si hay stock (0 o 1 = inmediato).
+ *               diasFabricacion:
+ *                 type: integer
+ *                 minimum: 0
+ *                 maximum: 365
+ *                 nullable: true
+ *                 description: Días para fabricarlo a pedido si no hay stock. Vacío lo borra.
+ *               visibleEnBot:
+ *                 type: boolean
+ *                 default: true
+ *                 description: Si es false el bot no ofrece el producto (sigue activo en Costify).
+ *               variante:
+ *                 type: string
+ *                 maxLength: 50
+ *                 example: paraiso
+ *                 description: Madera o terminación, para agrupar variantes de un mismo modelo. Se guarda en minúscula.
  *     responses:
  *       200:
  *         description: Producto actualizado
@@ -230,6 +305,8 @@
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/Producto'
+ *       400:
+ *         description: Datos inválidos o imágenes fuera de los límites
  *       404:
  *         description: Producto no encontrado
  */

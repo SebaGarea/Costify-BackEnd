@@ -1,11 +1,72 @@
 import {body, param, validationResult} from 'express-validator';
 import logger from '../../config/logger.js';
 
+// El formulario manda planillaCosto: "" cuando no se elige plantilla.
+// - Alta: se descarta (producto sin plantilla).
+// - Edición: null = desvincular la plantilla (el DAO lo convierte en $unset).
+const limpiarPlanillaVacia = (modo) => (req, _res, next) => {
+  if (req.body?.planillaCosto === "") {
+    if (modo === "update") req.body.planillaCosto = null;
+    else delete req.body.planillaCosto;
+  }
+  next();
+};
+
+const validacionPlanilla = () =>
+  body("planillaCosto").optional({ values: "null" }).isMongoId().withMessage("La plantilla de costos no es válida");
+
+export const MAX_DIAS_BOT = 365;
+export const MAX_DESCRIPCION_BOT = 1000;
+export const MAX_VARIANTE = 50;
+
+// El FormData del front manda "" en los campos que quedaron vacíos.
+// - Alta: se descartan, así Mongoose aplica los defaults (2 días, visible).
+// - Edición: "" en diasFabricacion lo borra (null); en diasEntregaConStock y
+//   visibleEnBot se ignora (se mantiene el valor actual). Los textos vacíos se guardan tal cual.
+const limpiarVaciosBot = (modo) => (req, _res, next) => {
+  const b = req.body;
+  if (!b) return next();
+  for (const campo of ['diasEntregaConStock', 'diasFabricacion', 'visibleEnBot', 'descripcionBot', 'variante']) {
+    if (b[campo] !== '') continue;
+    if (modo === 'update' && campo === 'diasFabricacion') b[campo] = null;
+    else if (modo === 'update' && (campo === 'descripcionBot' || campo === 'variante')) continue;
+    else delete b[campo];
+  }
+  next();
+};
+
+const validacionesBot = () => [
+  body('diasEntregaConStock')
+    .optional()
+    .isInt({ min: 0, max: MAX_DIAS_BOT }).withMessage(`Los días de entrega con stock deben ser un número entero entre 0 y ${MAX_DIAS_BOT}`)
+    .toInt(),
+  body('diasFabricacion')
+    .optional({ values: 'null' })
+    .isInt({ min: 0, max: MAX_DIAS_BOT }).withMessage(`Los días de fabricación deben ser un número entero entre 0 y ${MAX_DIAS_BOT}`)
+    .toInt(),
+  body('visibleEnBot')
+    .optional()
+    .isBoolean().withMessage('visibleEnBot debe ser true o false')
+    .toBoolean(true),
+  body('descripcionBot')
+    .optional()
+    .isString().withMessage('La descripción para el bot debe ser texto')
+    .isLength({ max: MAX_DESCRIPCION_BOT }).withMessage(`La descripción para el bot admite hasta ${MAX_DESCRIPCION_BOT} caracteres`),
+  body('variante')
+    .optional()
+    .isString().withMessage('La variante debe ser texto')
+    .isLength({ max: MAX_VARIANTE }).withMessage(`La variante admite hasta ${MAX_VARIANTE} caracteres`),
+];
+
 export const validacionCreateProducto = [
+  limpiarPlanillaVacia("create"),
+  limpiarVaciosBot('create'),
   body("nombre").notEmpty().withMessage("El nombre es obligatorio"),
   body("catalogo").notEmpty().withMessage("El catálogo es obligatorio"),
   body("modelo").notEmpty().withMessage("El modelo es obligatorio"),
   body("precio").isFloat({ min: 0 }).withMessage("El precio debe ser un número positivo"),
+  validacionPlanilla(),
+  ...validacionesBot(),
   (req, res, next) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -18,10 +79,14 @@ export const validacionCreateProducto = [
 
 export const validacionUpdateProducto = [
   param("id").isMongoId().withMessage("ID inválido"),
+  limpiarPlanillaVacia("update"),
+  limpiarVaciosBot('update'),
   body("nombre").optional().notEmpty().withMessage("El nombre es obligatorio"),
   body("catalogo").optional().notEmpty().withMessage("El catálogo es obligatorio"),
   body("modelo").optional().notEmpty().withMessage("El modelo es obligatorio"),
   body("precio").optional().isFloat({ min: 0 }).withMessage("El precio debe ser un número positivo"),
+  validacionPlanilla(),
+  ...validacionesBot(),
   (req, res, next) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {

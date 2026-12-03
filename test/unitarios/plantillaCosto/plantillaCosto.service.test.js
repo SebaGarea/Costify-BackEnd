@@ -1,12 +1,19 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { PlantillaCostoService } from '../../../src/services/plantillaCosto.service.js';
+import { listaCompraService } from '../../../src/services/listaCompra.service.js';
 
 describe('PlantillaCostoService', () => {
   let mockDAO;
   let service;
+  let listaCompra;
 
   beforeEach(() => {
+    // La lista de compras usa Mongo real: sin stub, Mongoose espera la conexión ~10 s y el test vence.
+    listaCompra = {
+      sincronizar: sinon.stub(listaCompraService, 'sincronizarPlantilla').resolves(),
+      desvincular: sinon.stub(listaCompraService, 'desvincularPlantilla').resolves(),
+    };
     mockDAO = {
       create: sinon.stub(),
       getAll: sinon.stub(),
@@ -15,6 +22,10 @@ describe('PlantillaCostoService', () => {
       delete: sinon.stub(),
     };
     service = new PlantillaCostoService(mockDAO);
+  });
+
+  afterEach(() => {
+    sinon.restore();
   });
 
   describe('createPlantilla', () => {
@@ -130,6 +141,14 @@ describe('PlantillaCostoService', () => {
       const result = await service.updatePlantilla('p1', data);
       expect(result.nombre).to.equal('Plantilla2');
       expect(mockDAO.update.calledOnce).to.be.true;
+      expect(listaCompra.sincronizar.calledOnceWith(result)).to.be.true;
+    });
+
+    it('si falla la sincronización de la lista de compras igual devuelve la plantilla', async () => {
+      mockDAO.update.resolves({ _id: 'p1', nombre: 'Plantilla2' });
+      listaCompra.sincronizar.rejects(new Error('Mongo caído'));
+      const result = await service.updatePlantilla('p1', { nombre: 'Plantilla2', items: [] });
+      expect(result.nombre).to.equal('Plantilla2');
     });
   });
 
@@ -139,6 +158,13 @@ describe('PlantillaCostoService', () => {
       const result = await service.deletePlantilla('p1');
       expect(result).to.be.true;
       expect(mockDAO.delete.calledOnceWith('p1')).to.be.true;
+      expect(listaCompra.desvincular.calledOnceWith('p1')).to.be.true;
+    });
+
+    it('no desvincula la lista de compras si no se eliminó nada', async () => {
+      mockDAO.delete.resolves(null);
+      await service.deletePlantilla('p1');
+      expect(listaCompra.desvincular.called).to.be.false;
     });
   });
 

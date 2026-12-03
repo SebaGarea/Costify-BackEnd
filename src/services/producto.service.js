@@ -9,7 +9,7 @@ const toPlain = (doc) => {
 const sumValues = (entries = {}) =>
   Object.values(entries).reduce((total, value) => total + Number(value || 0), 0);
 
-const attachPrecioActual = async (producto) => {
+export const attachPrecioActual = async (producto) => {
   if (!producto) return producto;
   const plainProducto = toPlain(producto);
   const { planillaCosto: originalPlanilla, ...restoProducto } = plainProducto;
@@ -37,13 +37,43 @@ const attachPrecioActual = async (producto) => {
   return resultado;
 };
 
+// Una plantilla pertenece a un solo producto (índice único parcial en planillaCosto).
+const errorPlantillaOcupada = (nombre) => {
+  const error = new Error(
+    nombre
+      ? `La plantilla ya está asignada al producto "${nombre}". Quitásela a ese producto o elegí otra.`
+      : "La plantilla ya está asignada a otro producto. Elegí otra."
+  );
+  error.status = 409;
+  return error;
+};
+const esPlantillaDuplicada = (err) => err?.code === 11000 && "planillaCosto" in (err.keyPattern || err.keyValue || {});
+
 export class ProductoService {
   constructor(dao) {
     this.dao = dao;
   }
 
+  // Si la plantilla ya es de otro producto, 409 con el nombre de ese producto.
+  async asegurarPlantillaLibre(planillaId, productoId = null) {
+    if (!planillaId) return;
+    const otro = await this.dao.getByPlanilla(planillaId);
+    if (otro && String(otro._id) !== String(productoId)) throw errorPlantillaOcupada(otro.nombre);
+  }
+
+  // El chequeo previo da el mensaje claro; el índice único cubre la carrera entre dos pedidos.
+  async guardarConPlantilla(planillaId, productoId, guardar) {
+    await this.asegurarPlantillaLibre(planillaId, productoId);
+    try {
+      return await guardar();
+    } catch (err) {
+      if (esPlantillaDuplicada(err)) throw errorPlantillaOcupada();
+      throw err;
+    }
+  }
+
   async createProducto(data) {
-    const producto = await this.dao.create(data);
+    const producto = await this.guardarConPlantilla(data.planillaCosto, null, () => this.dao.create(data));
     return attachPrecioActual(producto);
   }
 
@@ -67,7 +97,7 @@ export class ProductoService {
   }
 
   async updateProducto(id, data) {
-    const producto = await this.dao.update(id, data);
+    const producto = await this.guardarConPlantilla(data.planillaCosto, id, () => this.dao.update(id, data));
     return attachPrecioActual(producto);
   }
 
