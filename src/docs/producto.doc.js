@@ -341,3 +341,43 @@
  *       404:
  *         description: Producto no encontrado
  */
+/**
+ * @swagger
+ * /productos/bot/catalogo:
+ *   get:
+ *     summary: Catálogo del bot de ventas (qué le falta a cada producto)
+ *     description: |
+ *       Cada producto con su estado para el bot (listo, incompleto u oculto), lo que le falta
+ *       (descripcion, precio, foto, diasFabricacion), avisos (variante) y la vista previa tal como
+ *       la ve el cliente. Nunca incluye costos ni la plantilla. Los ocultos no cuentan en el total.
+ *     tags: [Productos]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Resumen y productos
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 resumen:
+ *                   type: object
+ *                   properties:
+ *                     total: { type: integer }
+ *                     listos: { type: integer }
+ *                     incompletos: { type: integer }
+ *                     ocultos: { type: integer }
+ *                 productos:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       _id: { type: string }
+ *                       nombre: { type: string }
+ *                       variante: { type: string }
+ *                       estado: { type: string, enum: [listo, incompleto, oculto] }
+ *                       faltantes: { type: array, items: { type: string, enum: [descripcion, precio, foto, diasFabricacion] } }
+ *                       avisos: { type: array, items: { type: string, enum: [variante] } }
+ *                       vistaPrevia: { type: object, description: Producto tal como lo ve el cliente en el bot }
+ */
