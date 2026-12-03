@@ -15,6 +15,40 @@ const PorcentajesPlataformasSchema = new Schema(
   { _id: false }
 );
 
+// ---- Bot de ventas: información que ven los CLIENTES (no mezclar con perfilNegocio) ----
+export const SECCIONES_INFO_PUBLICA = ["envios", "formasPago", "sena", "retiro", "garantia", "horarioAtencion"];
+export const CANALES_BOT = ["instagram", "messenger", "whatsapp"];
+export const LIMITES_INFO_PUBLICA = { seccion: 2000, pregunta: 200, respuesta: 1000, faq: 30 };
+
+const FaqSchema = new Schema(
+  {
+    pregunta: { type: String, required: true, trim: true, maxlength: LIMITES_INFO_PUBLICA.pregunta },
+    respuesta: { type: String, required: true, trim: true, maxlength: LIMITES_INFO_PUBLICA.respuesta },
+  },
+  { _id: false }
+);
+
+const InfoPublicaSchema = new Schema(
+  {
+    ...Object.fromEntries(
+      SECCIONES_INFO_PUBLICA.map((s) => [s, { type: String, default: "", trim: true, maxlength: LIMITES_INFO_PUBLICA.seccion }])
+    ),
+    faq: {
+      type: [FaqSchema],
+      default: () => [],
+      validate: [(v) => v.length <= LIMITES_INFO_PUBLICA.faq, `Hasta ${LIMITES_INFO_PUBLICA.faq} preguntas frecuentes`],
+    },
+  },
+  { _id: false }
+);
+
+// El bot responde en un canal solo si están prendidos el interruptor general Y el del canal.
+// Todo arranca apagado.
+const BotCanalesSchema = new Schema(
+  Object.fromEntries(CANALES_BOT.map((c) => [c, { type: Boolean, default: false }])),
+  { _id: false }
+);
+
 const ConfiguracionSchema = new Schema(
   {
     precioPinturaM2: { type: Number, default: 15000 },
@@ -25,6 +59,10 @@ const ConfiguracionSchema = new Schema(
     cuentaCobroDefault: { type: Schema.Types.ObjectId, ref: "CuentaDinero", default: null },
     // Socios que retiran plata del negocio (Caja → Retiros de socios).
     sociosCaja: { type: [String], default: () => ["Marcos", "Sebi"] },
+    // Bot de ventas (solo admin). infoPublica la lee el bot (A4: infoNegocio).
+    infoPublica: { type: InfoPublicaSchema, default: () => ({}) },
+    botActivo: { type: Boolean, default: false },
+    botActivoPorCanal: { type: BotCanalesSchema, default: () => ({}) },
   },
   { timestamps: true }
 );

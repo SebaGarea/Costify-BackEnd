@@ -4,17 +4,19 @@ import {
   TareasModel,
   MateriaPrimaModel,
 } from "../dao/models/index.js";
-import { webSearch } from "./ai.service.js";
 import { ventasService } from "./ventas.service.js";
 import { listaCompraService } from "./listaCompra.service.js";
 import { cajaService } from "./caja.service.js";
+import { filtroBusqueda } from "../utils/busqueda.js";
+import { isValidObjectId } from "mongoose";
 
 const PRIORIDADES = ["alta", "media", "baja"];
 const SECCIONES_COMPRA = ["herreria", "carpinteria", "pintura", "otros"];
 const aFecha = (s) => (s ? new Date(`${String(s).slice(0, 10)}T12:00:00.000Z`) : null);
+const MEDIOS_VENTA = ["instagram", "mercado_libre", "whatsapp", "nube", "otro"]; // mismos que el formulario de ventas
+const TIPOS_MOVIMIENTO = ["egreso", "ingreso"];
 
 const diasAtras = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
-const rx = (t) => new RegExp(String(t).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
 
 // Entidades que cada herramienta de escritura afecta (para refrescar el front).
 export const ENTIDAD_POR_TOOL = {
@@ -41,16 +43,16 @@ const fetchJson = async (url, ms = 6000) => {
   }
 };
 
-// ---------- Declaraciones (formato Gemini) ----------
+// ---------- Declaraciones (formato Anthropic: name, description, input_schema en JSON Schema) ----------
 export const toolDeclarations = [
   {
     name: "getMetricasNegocio",
     description:
       "Métricas de ventas del negocio en un período: facturación total, cantidad de ventas, ticket promedio, saldo pendiente de cobro y entregas vencidas.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        dias: { type: "NUMBER", description: "Cantidad de días hacia atrás. Default 30." },
+        dias: { type: "number", description: "Cantidad de días hacia atrás. Default 30." },
       },
     },
   },
@@ -58,10 +60,10 @@ export const toolDeclarations = [
     name: "getEntregasProximas",
     description:
       "Lista de ventas no despachadas: las vencidas y las que vencen dentro de N días. Útil para saber qué hay que entregar.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        dias: { type: "NUMBER", description: "Ventana de próximos días. Default 7." },
+        dias: { type: "number", description: "Ventana de próximos días. Default 7." },
       },
     },
   },
@@ -69,10 +71,10 @@ export const toolDeclarations = [
     name: "buscarProducto",
     description:
       "Busca productos del catálogo por nombre o modelo y devuelve precio de venta, costo y precio de la planilla, y stock.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        texto: { type: "STRING", description: "Nombre o parte del nombre/modelo del producto." },
+        texto: { type: "string", description: "Nombre o parte del nombre/modelo del producto." },
       },
       required: ["texto"],
     },
@@ -81,10 +83,10 @@ export const toolDeclarations = [
     name: "getMateriasBajoStock",
     description:
       "Lista las materias primas con stock bajo (por debajo o igual a un umbral). Útil para saber qué hay que reponer o comprar.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        umbral: { type: "NUMBER", description: "Stock máximo para considerar 'bajo'. Default 5." },
+        umbral: { type: "number", description: "Stock máximo para considerar 'bajo'. Default 5." },
       },
     },
   },
@@ -92,10 +94,10 @@ export const toolDeclarations = [
     name: "getMargenProductos",
     description:
       "Productos ordenados por margen de ganancia (precio final menos costo de la planilla). Útil para saber qué conviene vender o empujar.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        limite: { type: "NUMBER", description: "Cuántos productos devolver. Default 5." },
+        limite: { type: "number", description: "Cuántos productos devolver. Default 5." },
       },
     },
   },
@@ -103,15 +105,15 @@ export const toolDeclarations = [
     name: "compararVentas",
     description:
       "Compara la facturación y cantidad de ventas del mes actual contra el mes anterior, con la variación porcentual.",
-    parameters: { type: "OBJECT", properties: {} },
+    input_schema: { type: "object", properties: {} },
   },
   {
     name: "getClima",
     description: "Clima actual de una ciudad: temperatura, sensación térmica, viento y estado.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        ciudad: { type: "STRING", description: "Nombre de la ciudad. Ej: 'Buenos Aires'." },
+        ciudad: { type: "string", description: "Nombre de la ciudad. Ej: 'Buenos Aires'." },
       },
       required: ["ciudad"],
     },
@@ -119,31 +121,24 @@ export const toolDeclarations = [
   {
     name: "getDolar",
     description: "Cotización actual del dólar en Argentina (oficial y blue), compra y venta.",
-    parameters: { type: "OBJECT", properties: {} },
+    input_schema: { type: "object", properties: {} },
   },
-  {
-    name: "buscarWeb",
-    description:
-      "Busca información actual en internet (noticias, datos recientes, hechos del mundo, cualquier cosa que no esté en los datos del negocio ni en las otras herramientas).",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        consulta: { type: "STRING", description: "Qué buscar en la web." },
-      },
-      required: ["consulta"],
-    },
-  },
+  // Búsqueda web nativa de Claude (herramienta de servidor: la ejecuta Anthropic,
+  // no pasa por executeTool). Reemplaza al viejo buscarWeb con grounding de Google.
+  // IMPORTANTE: SOLO para el asistente interno. El asistente público del bot
+  // (asistentePublico / herramientasPublicas) NUNCA debe incluir búsqueda web.
+  { type: "web_search_20250305", name: "web_search", max_uses: 3 },
   {
     name: "crearTarea",
     description:
       "Crea una tarea / recordatorio en la app. Usalo cuando el usuario pida agendar, recordar o anotar algo para hacer.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        titulo: { type: "STRING", description: "Qué hay que hacer." },
-        prioridad: { type: "STRING", description: "alta, media o baja." },
-        fecha: { type: "STRING", description: "Fecha de vencimiento YYYY-MM-DD (opcional)." },
-        notas: { type: "STRING", description: "Detalles adicionales (opcional)." },
+        titulo: { type: "string", description: "Qué hay que hacer." },
+        prioridad: { type: "string", enum: PRIORIDADES, description: "Prioridad (default media)." },
+        fecha: { type: "string", description: "Fecha de vencimiento YYYY-MM-DD (opcional)." },
+        notas: { type: "string", description: "Detalles adicionales (opcional)." },
       },
       required: ["titulo"],
     },
@@ -152,10 +147,11 @@ export const toolDeclarations = [
     name: "completarTarea",
     description:
       "Marca una tarea existente como hecha. Buscá la tarea por su título o parte de él.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        texto: { type: "STRING", description: "Título o parte del título de la tarea a completar." },
+        texto: { type: "string", description: "Título o parte del título de la tarea a completar." },
+        id: { type: "string", description: "ID exacto de uno de los candidatos que devolvió esta herramienta cuando hubo varias coincidencias (opcional; si viene, manda sobre el texto)." },
       },
       required: ["texto"],
     },
@@ -164,14 +160,15 @@ export const toolDeclarations = [
     name: "editarTarea",
     description:
       "Edita una tarea existente (cambiar fecha de vencimiento, prioridad, notas o título). Buscá la tarea por su título actual.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        texto: { type: "STRING", description: "Título o parte del título de la tarea a editar." },
-        titulo: { type: "STRING", description: "Nuevo título (opcional)." },
-        fecha: { type: "STRING", description: "Nueva fecha de vencimiento YYYY-MM-DD (opcional)." },
-        prioridad: { type: "STRING", description: "Nueva prioridad: alta, media o baja (opcional)." },
-        notas: { type: "STRING", description: "Nuevas notas (opcional)." },
+        texto: { type: "string", description: "Título o parte del título de la tarea a editar." },
+        id: { type: "string", description: "ID exacto de uno de los candidatos que devolvió esta herramienta cuando hubo varias coincidencias (opcional; si viene, manda sobre el texto)." },
+        titulo: { type: "string", description: "Nuevo título (opcional)." },
+        fecha: { type: "string", description: "Nueva fecha de vencimiento YYYY-MM-DD (opcional)." },
+        prioridad: { type: "string", enum: PRIORIDADES, description: "Nueva prioridad (opcional)." },
+        notas: { type: "string", description: "Nuevas notas (opcional)." },
       },
       required: ["texto"],
     },
@@ -180,10 +177,11 @@ export const toolDeclarations = [
     name: "borrarTarea",
     description:
       "Elimina una tarea existente. ACCIÓN DESTRUCTIVA: confirmá con el usuario antes de usarla.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        texto: { type: "STRING", description: "Título o parte del título de la tarea a eliminar." },
+        texto: { type: "string", description: "Título o parte del título de la tarea a eliminar." },
+        id: { type: "string", description: "ID exacto de uno de los candidatos que devolvió esta herramienta cuando hubo varias coincidencias (opcional; si viene, manda sobre el texto)." },
       },
       required: ["texto"],
     },
@@ -192,12 +190,13 @@ export const toolDeclarations = [
     name: "registrarCobro",
     description:
       "Registra un cobro (pago parcial o total) sobre una venta con saldo pendiente. Resta el monto al saldo. Buscá la venta por nombre del cliente.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        cliente: { type: "STRING", description: "Nombre del cliente de la venta." },
-        monto: { type: "NUMBER", description: "Monto cobrado." },
-        producto: { type: "STRING", description: "Producto, para desambiguar si hay varias ventas (opcional)." },
+        cliente: { type: "string", description: "Nombre del cliente de la venta." },
+        id: { type: "string", description: "ID exacto de uno de los candidatos que devolvió esta herramienta cuando hubo varias coincidencias (opcional; si viene, manda sobre el texto)." },
+        monto: { type: "number", description: "Monto cobrado." },
+        producto: { type: "string", description: "Producto, para desambiguar si hay varias ventas (opcional)." },
       },
       required: ["cliente", "monto"],
     },
@@ -206,11 +205,12 @@ export const toolDeclarations = [
     name: "marcarDespachada",
     description:
       "Marca una venta como despachada/entregada (pone el saldo en 0). Buscá la venta por nombre del cliente.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        cliente: { type: "STRING", description: "Nombre del cliente de la venta." },
-        producto: { type: "STRING", description: "Producto, para desambiguar (opcional)." },
+        cliente: { type: "string", description: "Nombre del cliente de la venta." },
+        id: { type: "string", description: "ID exacto de uno de los candidatos que devolvió esta herramienta cuando hubo varias coincidencias (opcional; si viene, manda sobre el texto)." },
+        producto: { type: "string", description: "Producto, para desambiguar (opcional)." },
       },
       required: ["cliente"],
     },
@@ -219,17 +219,18 @@ export const toolDeclarations = [
     name: "crearVenta",
     description:
       "Registra una venta nueva. Si el producto está en el catálogo, usá productoTexto para tomar su precio; si no, indicá precio (precio unitario manual). ACCIÓN IMPORTANTE: confirmá los datos con el usuario antes de crearla.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        cliente: { type: "STRING", description: "Nombre del cliente." },
-        productoTexto: { type: "STRING", description: "Nombre del producto del catálogo (opcional)." },
-        cantidad: { type: "NUMBER", description: "Cantidad. Default 1." },
-        precio: { type: "NUMBER", description: "Precio unitario manual (si el producto NO está en catálogo)." },
-        medio: { type: "STRING", description: "Medio de venta: instagram, mercado_libre, whatsapp, nube, otro." },
-        seña: { type: "NUMBER", description: "Seña/adelanto cobrado (opcional)." },
-        fechaLimite: { type: "STRING", description: "Fecha de entrega YYYY-MM-DD (opcional)." },
-        descripcion: { type: "STRING", description: "Detalle de la venta (opcional)." },
+        cliente: { type: "string", description: "Nombre del cliente." },
+        productoTexto: { type: "string", description: "Nombre del producto del catálogo (opcional)." },
+        cantidad: { type: "number", description: "Cantidad. Default 1." },
+        precio: { type: "number", description: "Precio unitario manual (si el producto NO está en catálogo)." },
+        medio: { type: "string", enum: MEDIOS_VENTA, description: "Medio de venta (default otro)." },
+        // Sin ñ: la API de Claude solo acepta [a-zA-Z0-9_.-] en los nombres de parámetros.
+        sena: { type: "number", description: "Seña/adelanto cobrado (opcional)." },
+        fechaLimite: { type: "string", description: "Fecha de entrega YYYY-MM-DD (opcional)." },
+        descripcion: { type: "string", description: "Detalle de la venta (opcional)." },
       },
       required: ["cliente"],
     },
@@ -238,15 +239,15 @@ export const toolDeclarations = [
     name: "crearProducto",
     description:
       "Crea un producto en el catálogo. ACCIÓN IMPORTANTE: confirmá los datos con el usuario antes de crearlo.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        nombre: { type: "STRING", description: "Nombre del producto." },
-        catalogo: { type: "STRING", description: "Categoría/catálogo (ej: Muebles, Sillas)." },
-        modelo: { type: "STRING", description: "Modelo del producto." },
-        precio: { type: "NUMBER", description: "Precio de venta." },
-        stock: { type: "NUMBER", description: "Stock inicial (opcional, default 0)." },
-        descripcion: { type: "STRING", description: "Descripción (opcional)." },
+        nombre: { type: "string", description: "Nombre del producto." },
+        catalogo: { type: "string", description: "Categoría/catálogo (ej: Muebles, Sillas)." },
+        modelo: { type: "string", description: "Modelo del producto." },
+        precio: { type: "number", description: "Precio de venta." },
+        stock: { type: "number", description: "Stock inicial (opcional, default 0)." },
+        descripcion: { type: "string", description: "Descripción (opcional)." },
       },
       required: ["nombre", "catalogo", "modelo", "precio"],
     },
@@ -255,13 +256,13 @@ export const toolDeclarations = [
     name: "agregarListaCompra",
     description:
       "Agrega un ítem a la lista de compras. Usalo cuando el usuario pida anotar algo para comprar.",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        texto: { type: "STRING", description: "Qué comprar." },
-        cantidad: { type: "NUMBER", description: "Cantidad. Default 1." },
-        seccion: { type: "STRING", description: "Sección: herreria, carpinteria, pintura u otros. Default otros." },
-        precio: { type: "NUMBER", description: "Precio estimado unitario (opcional)." },
+        texto: { type: "string", description: "Qué comprar." },
+        cantidad: { type: "number", description: "Cantidad. Default 1." },
+        seccion: { type: "string", enum: SECCIONES_COMPRA, description: "Sección de la lista (default otros)." },
+        precio: { type: "number", description: "Precio estimado unitario (opcional)." },
       },
       required: ["texto"],
     },
@@ -270,16 +271,17 @@ export const toolDeclarations = [
     name: "registrarMovimiento",
     description:
       "Registra un gasto (egreso) o un ingreso de dinero en la Caja. Usalo cuando el usuario cuente que pagó/gastó algo o que entró plata que no es cobro de una venta (para cobros de ventas usá registrarCobro).",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        tipo: { type: "STRING", description: "egreso (gasto) o ingreso." },
-        monto: { type: "NUMBER", description: "Monto en pesos." },
-        categoria: { type: "STRING", description: "Categoría por nombre, ej: Materiales, Flete / Combustible, Servicios, Impuestos, Otros gastos (opcional)." },
-        cuenta: { type: "STRING", description: "Cuenta: Efectivo, Mercado Pago, Cuenta secundaria, etc. (opcional; default Efectivo)." },
-        descripcion: { type: "STRING", description: "Detalle breve del movimiento." },
-        fecha: { type: "STRING", description: "Fecha YYYY-MM-DD (opcional, default hoy)." },
-        socio: { type: "STRING", description: "Solo para retiros de socios (categoría Retiros de socios): quién retiró la plata, ej: Marcos o Sebi." },
+        tipo: { type: "string", enum: TIPOS_MOVIMIENTO, description: "egreso (gasto) o ingreso." },
+        monto: { type: "number", description: "Monto en pesos." },
+        // enum de cuenta y categoria: se completa con los datos de la base en getToolDeclarations.
+        categoria: { type: "string", description: "Categoría del movimiento, del mismo tipo (egreso/ingreso) (opcional)." },
+        cuenta: { type: "string", description: "Cuenta de la Caja (opcional; default Efectivo)." },
+        descripcion: { type: "string", description: "Detalle breve del movimiento." },
+        fecha: { type: "string", description: "Fecha YYYY-MM-DD (opcional, default hoy)." },
+        socio: { type: "string", description: "Solo para retiros de socios (categoría Retiros de socios): quién retiró la plata, ej: Marcos o Sebi." },
       },
       required: ["tipo", "monto"],
     },
@@ -288,15 +290,44 @@ export const toolDeclarations = [
     name: "consultarCaja",
     description:
       "Devuelve el saldo de cada cuenta de la Caja (efectivo, billeteras) y el resumen de ingresos, egresos y gastos por categoría de un período (default: mes actual).",
-    parameters: {
-      type: "OBJECT",
+    input_schema: {
+      type: "object",
       properties: {
-        desde: { type: "STRING", description: "Fecha desde YYYY-MM-DD (opcional)." },
-        hasta: { type: "STRING", description: "Fecha hasta YYYY-MM-DD (opcional)." },
+        desde: { type: "string", description: "Fecha desde YYYY-MM-DD (opcional)." },
+        hasta: { type: "string", description: "Fecha hasta YYYY-MM-DD (opcional)." },
       },
     },
   },
 ];
+
+// Declaraciones con los enum que dependen de la base (cuentas y categorías de la
+// Caja): se arman en cada consulta para que reflejen lo que cargó el usuario.
+// Si la base falla, se devuelven las declaraciones estáticas (sin esos enum).
+export const getToolDeclarations = async () => {
+  try {
+    const [{ cuentas }, categorias] = await Promise.all([
+      cajaService.listarCuentas(),
+      cajaService.listarCategorias(),
+    ]);
+    const nombresUnicos = (lista) => [...new Set(lista.map((x) => x?.nombre).filter(Boolean))];
+    // Fuera del enum las cuentas que se importan solas (integración activa, ej:
+    // Mercado Pago sincronizado): cargarlas a mano duplicaría movimientos.
+    // listarCuentas ya devuelve integracion: null si la sincronización está pausada,
+    // y en ese caso la cuenta es manual y sí se ofrece.
+    const nombresCuentas = nombresUnicos((cuentas || []).filter((c) => !c.integracion));
+    const nombresCategorias = nombresUnicos(categorias || []);
+
+    return toolDeclarations.map((tool) => {
+      if (tool.name !== "registrarMovimiento") return tool;
+      const props = { ...tool.input_schema.properties };
+      if (nombresCuentas.length) props.cuenta = { ...props.cuenta, enum: nombresCuentas };
+      if (nombresCategorias.length) props.categoria = { ...props.categoria, enum: nombresCategorias };
+      return { ...tool, input_schema: { ...tool.input_schema, properties: props } };
+    });
+  } catch {
+    return toolDeclarations;
+  }
+};
 
 // ---------- Lecturas / análisis ----------
 const getMetricasNegocio = async ({ dias } = {}) => {
@@ -348,12 +379,19 @@ const getEntregasProximas = async ({ dias } = {}) => {
 };
 
 const buscarProducto = async ({ texto } = {}) => {
-  if (!texto) return { error: "Falta el texto de búsqueda" };
-  const r = rx(texto);
-  const docs = await ProductoModel.find({ $or: [{ nombre: r }, { modelo: r }] })
+  // Sin acentos ni mayúsculas, todas las palabras en cualquier orden, en nombre o modelo.
+  const filtro = filtroBusqueda(texto, ["nombre", "modelo"]);
+  if (!filtro) return { error: "Falta el texto de búsqueda" };
+  const docs = await ProductoModel.find(filtro)
     .limit(5)
     .populate("planillaCosto", "nombre precioFinal costoTotal")
     .lean();
+  if (!docs.length) {
+    return {
+      items: [],
+      pista: `No hubo coincidencias para "${texto}". Ofrecé ver el catálogo o preguntá el producto de otra forma (otro nombre, modelo o menos palabras). No inventes productos ni precios.`,
+    };
+  }
   return {
     items: docs.map((d) => ({
       nombre: `${d.nombre || ""} ${d.modelo || ""}`.trim(),
@@ -501,26 +539,72 @@ const crearTarea = async ({ titulo, prioridad, fecha, notas } = {}, ctx = {}) =>
   return { ok: true, id: String(tarea._id), titulo: tarea.title, vence: tarea.dueDate };
 };
 
-const findTarea = async (texto, soloPendientes = false) => {
-  const filtro = { title: rx(texto) };
-  if (soloPendientes) filtro.status = { $ne: "hecho" };
-  return TareasModel.findOne(filtro).sort({ createdAt: -1 });
+// ---------- Resolución de UN documento para las acciones ----------
+// Las búsquedas por texto ignoran acentos y mayúsculas y piden todas las palabras
+// en cualquier orden ("llamar corralon" encuentra "Llamar al corralón").
+// Las acciones solo se ejecutan si hay exactamente una coincidencia. Si hay
+// varias, no se elige ninguna: se devuelven los candidatos para que el asistente
+// pregunte cuál es y vuelva a llamar con el id elegido.
+const MAX_CANDIDATOS = 5;
+
+const buscarUnico = async (Model, filtro, orden) => {
+  const docs = await Model.find(filtro).sort(orden).limit(MAX_CANDIDATOS + 1);
+  if (docs.length === 1) return { doc: docs[0] };
+  return { doc: null, candidatos: docs.slice(0, MAX_CANDIDATOS), hayMas: docs.length > MAX_CANDIDATOS };
 };
 
-const completarTarea = async ({ texto } = {}, ctx = {}) => {
-  if (!texto) return { error: "Falta indicar qué tarea completar" };
-  const tarea = await findTarea(texto, true);
-  if (!tarea) return { error: `No encontré una tarea pendiente que coincida con "${texto}"` };
+const respuestaAmbigua = (candidatos, hayMas, aCandidato, que) => ({
+  ambiguo: true,
+  mensaje:
+    `Hay ${hayMas ? `más de ${MAX_CANDIDATOS}` : candidatos.length} ${que} que coinciden. No ejecuté nada: ` +
+    "mostrale los candidatos al usuario, preguntale cuál es y volvé a llamar a la herramienta con el id elegido.",
+  candidatos: candidatos.map(aCandidato),
+});
+
+// Filtro por id (si viene, manda) o por texto en los campos indicados.
+const filtroPorIdOTexto = (id, textos) => {
+  if (id) return isValidObjectId(id) ? { _id: id } : null;
+  const partes = textos.filter(([t]) => t).map(([t, campos]) => filtroBusqueda(t, campos));
+  if (!partes.length || partes.some((p) => !p)) return null;
+  return { $and: partes.flatMap((p) => p.$and) };
+};
+
+// ---------- Tareas ----------
+const aCandidatoTarea = (t) => ({
+  id: String(t._id),
+  titulo: t.title,
+  estado: t.status,
+  prioridad: t.priority,
+  vence: t.dueDate ?? null,
+});
+
+const resolverTarea = async ({ texto, id }, soloPendientes = false) => {
+  const filtro = texto || id ? filtroPorIdOTexto(id, [[texto, ["title"]]]) : null;
+  const que = soloPendientes ? "tarea pendiente" : "tarea";
+  if (!filtro) return { error: `No encontré una ${que} que coincida con "${id || texto || ""}"` };
+  if (soloPendientes) filtro.status = { $ne: "hecho" };
+  const { doc, candidatos, hayMas } = await buscarUnico(TareasModel, filtro, { createdAt: -1 });
+  if (doc) return { doc };
+  if (!candidatos.length) return { error: `No encontré una ${que} que coincida con "${id || texto}"` };
+  return { respuesta: respuestaAmbigua(candidatos, hayMas, aCandidatoTarea, soloPendientes ? "tareas pendientes" : "tareas") };
+};
+
+const completarTarea = async ({ texto, id } = {}, ctx = {}) => {
+  if (!texto && !id) return { error: "Falta indicar qué tarea completar" };
+  const r = await resolverTarea({ texto, id }, true);
+  if (!r.doc) return r.respuesta || { error: r.error };
+  const tarea = r.doc;
   tarea.status = "hecho";
   tarea.updatedBy = ctx.userId;
   await tarea.save();
   return { ok: true, id: String(tarea._id), titulo: tarea.title };
 };
 
-const editarTarea = async ({ texto, titulo, fecha, prioridad, notas } = {}, ctx = {}) => {
-  if (!texto) return { error: "Falta indicar qué tarea editar" };
-  const tarea = await findTarea(texto);
-  if (!tarea) return { error: `No encontré una tarea que coincida con "${texto}"` };
+const editarTarea = async ({ texto, id, titulo, fecha, prioridad, notas } = {}, ctx = {}) => {
+  if (!texto && !id) return { error: "Falta indicar qué tarea editar" };
+  const r = await resolverTarea({ texto, id });
+  if (!r.doc) return r.respuesta || { error: r.error };
+  const tarea = r.doc;
   if (typeof titulo === "string" && titulo.trim()) tarea.title = titulo.trim();
   if (typeof notas === "string") tarea.notes = notas;
   if (PRIORIDADES.includes(prioridad)) tarea.priority = prioridad;
@@ -530,22 +614,38 @@ const editarTarea = async ({ texto, titulo, fecha, prioridad, notas } = {}, ctx 
   return { ok: true, id: String(tarea._id), titulo: tarea.title, vence: tarea.dueDate };
 };
 
-const borrarTarea = async ({ texto } = {}) => {
-  if (!texto) return { error: "Falta indicar qué tarea borrar" };
-  const tarea = await findTarea(texto);
-  if (!tarea) return { error: `No encontré una tarea que coincida con "${texto}"` };
+const borrarTarea = async ({ texto, id } = {}) => {
+  if (!texto && !id) return { error: "Falta indicar qué tarea borrar" };
+  const r = await resolverTarea({ texto, id });
+  if (!r.doc) return r.respuesta || { error: r.error };
+  const tarea = r.doc;
   const titulo = tarea.title;
   await tarea.deleteOne();
   return { ok: true, titulo };
 };
 
 // ---------- Acciones: Ventas ----------
-const findVentaPorCliente = async ({ cliente, producto, soloConSaldo = false, soloActivas = false }) => {
-  const filtro = { cliente: rx(cliente) };
-  if (producto) filtro.productoNombre = rx(producto);
+const aCandidatoVenta = (v) => ({
+  id: String(v._id),
+  cliente: v.cliente,
+  producto: v.productoNombre || "",
+  fecha: v.fecha ?? null,
+  saldo: v.restan ?? 0,
+  total: v.valorTotal ?? null,
+  estado: v.estado,
+});
+
+const resolverVenta = async ({ cliente, producto, id, soloConSaldo = false, soloActivas = false }) => {
+  const descripcion = soloConSaldo ? "venta con saldo pendiente" : "venta activa";
+  const quien = id || [cliente, producto].filter(Boolean).join(" / ");
+  const filtro = cliente || id ? filtroPorIdOTexto(id, [[cliente, ["cliente"]], [producto, ["productoNombre"]]]) : null;
+  if (!filtro) return { error: `No encontré una ${descripcion} de "${quien}"` };
   if (soloConSaldo) filtro.restan = { $gt: 0 };
   if (soloActivas) filtro.estado = { $nin: ["despachada", "cancelada"] };
-  return VentasModel.findOne(filtro).sort({ fecha: -1 });
+  const { doc, candidatos, hayMas } = await buscarUnico(VentasModel, filtro, { fecha: -1 });
+  if (doc) return { doc };
+  if (!candidatos.length) return { error: `No encontré una ${descripcion} de "${quien}"` };
+  return { respuesta: respuestaAmbigua(candidatos, hayMas, aCandidatoVenta, soloConSaldo ? "ventas con saldo" : "ventas activas") };
 };
 
 // ---------- Caja ----------
@@ -641,12 +741,13 @@ const consultarCaja = async ({ desde, hasta } = {}) => {
   };
 };
 
-const registrarCobro = async ({ cliente, monto, producto } = {}, ctx = {}) => {
-  if (!cliente) return { error: "Falta el cliente" };
+const registrarCobro = async ({ cliente, monto, producto, id } = {}, ctx = {}) => {
+  if (!cliente && !id) return { error: "Falta el cliente" };
   const m = Number(monto);
   if (!Number.isFinite(m) || m <= 0) return { error: "El monto debe ser mayor a cero" };
-  const venta = await findVentaPorCliente({ cliente, producto, soloConSaldo: true });
-  if (!venta) return { error: `No encontré una venta de "${cliente}" con saldo pendiente` };
+  const r = await resolverVenta({ cliente, producto, id, soloConSaldo: true });
+  if (!r.doc) return r.respuesta || { error: r.error };
+  const venta = r.doc;
   const cobrado = Math.min(m, venta.restan);
   venta.restan = Math.max(0, venta.restan - m);
   venta.seña = Number(venta.seña || 0) + cobrado;
@@ -661,10 +762,11 @@ const registrarCobro = async ({ cliente, monto, producto } = {}, ctx = {}) => {
   };
 };
 
-const marcarDespachada = async ({ cliente, producto } = {}, ctx = {}) => {
-  if (!cliente) return { error: "Falta el cliente" };
-  const venta = await findVentaPorCliente({ cliente, producto, soloActivas: true });
-  if (!venta) return { error: `No encontré una venta activa de "${cliente}"` };
+const marcarDespachada = async ({ cliente, producto, id } = {}, ctx = {}) => {
+  if (!cliente && !id) return { error: "Falta el cliente" };
+  const r = await resolverVenta({ cliente, producto, id, soloActivas: true });
+  if (!r.doc) return r.respuesta || { error: r.error };
+  const venta = r.doc;
   venta.estado = "despachada";
   venta.restan = 0;
   venta.updatedBy = ctx.userId;
@@ -673,16 +775,15 @@ const marcarDespachada = async ({ cliente, producto } = {}, ctx = {}) => {
 };
 
 const crearVenta = async (
-  { cliente, productoTexto, cantidad, precio, medio, seña, fechaLimite, descripcion } = {},
+  { cliente, productoTexto, cantidad, precio, medio, sena, fechaLimite, descripcion } = {},
   ctx = {}
 ) => {
   if (!cliente) return { error: "Falta el nombre del cliente" };
 
   let productoDoc = null;
   if (productoTexto) {
-    productoDoc = await ProductoModel.findOne({
-      $or: [{ nombre: rx(productoTexto) }, { modelo: rx(productoTexto) }],
-    }).lean();
+    const filtro = filtroBusqueda(productoTexto, ["nombre", "modelo"]);
+    productoDoc = filtro ? await ProductoModel.findOne(filtro).lean() : null;
   }
   const cant = Number.isFinite(Number(cantidad)) && Number(cantidad) > 0 ? Number(cantidad) : 1;
 
@@ -702,7 +803,7 @@ const crearVenta = async (
         productoNombre: productoDoc ? `${productoDoc.nombre || ""} ${productoDoc.modelo || ""}`.trim() : productoTexto || "",
         cantidad: cant,
         precioManual: productoDoc ? null : Number(precio),
-        seña: Number(seña) > 0 ? Number(seña) : 0,
+        seña: Number(sena) > 0 ? Number(sena) : 0,
         fechaLimite: aFecha(fechaLimite),
         descripcion: descripcion || "",
       },
@@ -790,8 +891,6 @@ export const executeTool = async (name, args = {}, ctx = {}) => {
       return getClima(args);
     case "getDolar":
       return getDolar();
-    case "buscarWeb":
-      return { resultado: await webSearch(args.consulta || "") };
     case "crearTarea":
       return crearTarea(args, ctx);
     case "completarTarea":

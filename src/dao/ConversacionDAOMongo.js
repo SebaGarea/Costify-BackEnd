@@ -1,0 +1,73 @@
+import { ConversacionModel, MensajeClienteModel } from "./models/ConversacionSchema.js";
+
+const esDuplicadoMeta = (err) =>
+  err?.code === 11000 && "metaMessageId" in (err.keyPattern || err.keyValue || {});
+
+export class ConversacionDAOMongo {
+  /**
+   * Busca la conversación del cliente en ese canal o la crea (atómico, sin duplicados).
+   * Si viene un nombre, lo actualiza (el cliente puede cambiarlo en su red).
+   */
+  static async obtenerOCrear({ canal, clienteId, nombre }) {
+    const update = { $setOnInsert: { canal, clienteId, estado: "bot" } };
+    if (nombre) update.$set = { nombre };
+    try {
+      return await ConversacionModel.findOneAndUpdate({ canal, clienteId }, update, {
+        new: true,
+        upsert: true,
+        runValidators: true,
+        setDefaultsOnInsert: true,
+      }).lean();
+    } catch (err) {
+      // Dos webhooks del mismo cliente a la vez: el segundo upsert choca con el índice único.
+      if (err?.code === 11000) return ConversacionModel.findOne({ canal, clienteId }).lean();
+      throw err;
+    }
+  }
+
+  static async getById(id) {
+    return ConversacionModel.findById(id).lean();
+  }
+
+  static async actualizar(id, set) {
+    return ConversacionModel.findByIdAndUpdate(id, set, { new: true, runValidators: true }).lean();
+  }
+
+  /** Bandeja: más recientes primero, filtrable por estado y canal. */
+  static async listar({ estado, canal, limite = 50, antesDe } = {}) {
+    const filtro = {};
+    if (estado) filtro.estado = estado;
+    if (canal) filtro.canal = canal;
+    if (antesDe) filtro.ultimaActividad = { $lt: antesDe };
+    return ConversacionModel.find(filtro).sort({ ultimaActividad: -1 }).limit(limite).lean();
+  }
+
+  /** Guarda un mensaje. Si el metaMessageId ya existe (webhook repetido), devuelve null. */
+  static async guardarMensaje(data) {
+    try {
+      const doc = await MensajeClienteModel.create(data);
+      return doc.toObject();
+    } catch (err) {
+      if (esDuplicadoMeta(err)) return null;
+      throw err;
+    }
+  }
+
+  static async existeMensajeMeta(metaMessageId) {
+    if (!metaMessageId) return false;
+    return Boolean(await MensajeClienteModel.exists({ metaMessageId }));
+  }
+
+  /** Últimos N mensajes, en orden cronológico. */
+  static async ultimosMensajes(conversacionId, limite = 20) {
+    const docs = await MensajeClienteModel.find({ conversacionId })
+      .sort({ fecha: -1, _id: -1 })
+      .limit(limite)
+      .lean();
+    return docs.reverse();
+  }
+
+  static async contarMensajesDesde(conversacionId, rol, desde) {
+    return MensajeClienteModel.countDocuments({ conversacionId, rol, fecha: { $gte: desde } });
+  }
+}
