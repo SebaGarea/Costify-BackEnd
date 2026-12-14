@@ -4,7 +4,7 @@
 >
 > Este repositorio es la **API REST** (Node.js · Express · MongoDB). El frontend está en [Costify-FronEnd](https://github.com/SebaGarea/Costify-FronEnd).
 
-![Node](https://img.shields.io/badge/Node.js-20-339933?logo=nodedotjs&logoColor=white)
+![Node](https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)
 ![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose-47A248?logo=mongodb&logoColor=white)
 ![Claude](https://img.shields.io/badge/IA-Claude_(Anthropic)-D97757?logo=anthropic&logoColor=white)
