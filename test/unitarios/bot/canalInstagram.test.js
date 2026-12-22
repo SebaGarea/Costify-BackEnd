@@ -49,6 +49,81 @@ describe("canalInstagram.service (webhook → bot → envío)", () => {
     expect(avisos).to.have.length(0);
   });
 
+  describe("fotos del producto", () => {
+    const FOTOS = ["https://x.test/a.jpg", "https://x.test/b.jpg"];
+    const conFotos = (extra = {}) =>
+      crearCanalInstagram({
+        conversaciones,
+        bot: { procesarMensaje: async () => ({ accion: "responder", texto: "Sale $100.000", fotos: FOTOS }) },
+        enviar: async () => ["mid-texto"],
+        enviarImagen: async ({ url }) => `mid-${url.split("/").pop()}`,
+        aviso: { avisar: async () => {} },
+        esperaEcoMs: 0,
+        ...extra,
+      });
+
+    it("manda el texto y después cada foto, y las guarda como mensajes del bot", async () => {
+      const r = await conFotos().procesarEvento(entrante());
+      expect(r.envio.enviado).to.equal(true);
+      expect(r.envio.fotos).to.deep.equal(FOTOS);
+      expect(guardados.map((g) => [g.tipo ?? "texto", g.metaMessageId])).to.deep.equal([
+        ["texto", "mid-texto"],
+        ["imagen", "mid-a.jpg"],
+        ["imagen", "mid-b.jpg"],
+      ]);
+      expect(guardados[1].mediaUrl).to.equal(FOTOS[0]);
+      expect(derivaciones).to.have.length(0);
+    });
+
+    it("el eco de una foto del bot no se toma como respuesta de una persona", async () => {
+      const canal = conFotos();
+      await canal.procesarEvento(entrante());
+      const eco = await canal.procesarEvento({ tipo: "eco", clienteId: "C1", metaMessageId: "mid-a.jpg", texto: "", tipoMensaje: "imagen" });
+      expect(eco).to.deep.equal({ eco: "bot" });
+      expect(humanos).to.have.length(0);
+    });
+
+    it("si una foto falla, sigue con las demás y no deriva (el texto ya salió)", async () => {
+      const canal = conFotos({
+        enviarImagen: async ({ url }) => {
+          if (url.endsWith("a.jpg")) throw new Error("Meta rechazó la imagen");
+          return "mid-b.jpg";
+        },
+      });
+      const r = await canal.procesarEvento(entrante());
+      expect(r.envio.fotos).to.deep.equal([FOTOS[1]]);
+      expect(derivaciones).to.have.length(0);
+      expect(guardados.filter((g) => g.tipo === "imagen")).to.have.length(1);
+    });
+
+    it("si el texto no se pudo enviar, no manda fotos", async () => {
+      let imagenes = 0;
+      const canal = conFotos({
+        enviar: async () => {
+          throw new Error("Meta caído");
+        },
+        enviarImagen: async () => imagenes++,
+      });
+      await canal.procesarEvento(entrante());
+      expect(imagenes).to.equal(0);
+    });
+
+    it("sin fotos: no llama a enviarImagen", async () => {
+      let imagenes = 0;
+      await crear().procesarEvento(entrante());
+      const canal = crearCanalInstagram({
+        conversaciones,
+        bot: { procesarMensaje: async () => ({ accion: "responder", texto: "Hola" }) },
+        enviar: async () => ["m"],
+        enviarImagen: async () => imagenes++,
+        aviso: { avisar: async () => {} },
+        esperaEcoMs: 0,
+      });
+      await canal.procesarEvento(entrante({ metaMessageId: "m2" }));
+      expect(imagenes).to.equal(0);
+    });
+  });
+
   it("mensaje repetido por Meta: no hace nada", async () => {
     const r = await crear().procesarEvento(entrante({ metaMessageId: "dup" }));
     expect(r.decision.razon).to.equal("duplicado");

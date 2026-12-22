@@ -38,6 +38,8 @@ describe("Integración (Mongo real) - herramientas públicas del bot", function 
     await crear("inactiva", { nombre: "Mesa Ratona", variante: "cedro", activo: false });
     await crear("silla", { nombre: "Silla Nórdica", catalogo: "sillas", modelo: "nordica", precio: 40000 });
     await crear("raro", { nombre: "Banco (a.*b)", catalogo: "bancos", modelo: "banco", precio: 1 });
+    await crear("kiri1", { nombre: "Mesa Kiri-Khan", catalogo: "mesas", modelo: "kiri-khan", variante: "Mix maderas duras", precio: 450000, imagenes: ["https://res.cloudinary.com/demo/image/upload/v1/kiri.jpg"] });
+    await crear("kiri2", { nombre: "Mesa Kiri-Khan", catalogo: "mesas", modelo: "kiri-khan", variante: "Paraíso", precio: 400000 });
     // Documento viejo, sin activo ni visibleEnBot: cuenta como visible.
     await ProductoModel.collection.insertOne({ nombre: "Sillón viejo", catalogo: "sillones", modelo: "sillon", precio: 90000 });
 
@@ -53,7 +55,7 @@ describe("Integración (Mongo real) - herramientas públicas del bot", function 
   const buscar = async (texto) => (await h.executeTool("buscarProductos", { texto })).productos ?? [];
 
   it("busca sin importar tildes ni mayúsculas, solo activos y visibles", async () => {
-    const r = await buscar("mesa paraiso");
+    const r = await buscar("mesa ratona paraiso");
     expect(r.map((p) => p.id)).to.deep.equal([ids.paraiso]);
 
     const todas = await buscar("MESAS ratonas");
@@ -66,9 +68,33 @@ describe("Integración (Mongo real) - herramientas públicas del bot", function 
     expect((await buscar("sillas nordicas"))[0].nombre).to.equal("Silla Nórdica");
   });
 
-  it("los caracteres de regex se buscan literales", async () => {
+  it("los signos no son comodines: \".*\" no trae nada y el resto se busca por palabras", async () => {
     expect(await buscar(".*")).to.deep.equal([]);
-    expect((await buscar("a.*b")).map((p) => p.id)).to.deep.equal([ids.raro]);
+    expect((await buscar("banco (a.*b)")).map((p) => p.id)).to.deep.equal([ids.raro]);
+  });
+
+  it("Kiri-Khan con cualquier grafía, con la foto cargada", async () => {
+    for (const consulta of ["kirikan", "kiri khan", "Kiri-Khan", "mesa kirikhan"]) {
+      expect((await buscar(consulta)).map((p) => p.id), consulta).to.have.members([ids.kiri1, ids.kiri2]);
+    }
+    const r = await buscar("mesa kirikan maderas duras");
+    expect(r.map((p) => p.id)).to.deep.equal([ids.kiri1]);
+    expect(r[0]).to.include({ precio: 450000 });
+    expect(r[0].foto).to.equal("https://res.cloudinary.com/demo/image/upload/v1/kiri.jpg");
+  });
+
+  it("variante inexistente: devuelve toda la familia como parcial", async () => {
+    const r = await h.executeTool("buscarProductos", { texto: "mesa kirikan roble" });
+    expect(r.parcial).to.equal(true);
+    expect(r.productos.map((p) => p.id)).to.have.members([ids.kiri1, ids.kiri2]);
+  });
+
+  it("enviarFotoProducto: encola la foto solo si el producto la tiene", async () => {
+    const hf = crearHerramientasPublicas({ getInfoPublica: async () => ({ infoPublica: { faq: [] } }) });
+    expect(await hf.executeTool("enviarFotoProducto", { id: ids.kiri2 })).to.include({ enviada: false, motivo: "sin_foto" });
+    expect(await hf.executeTool("enviarFotoProducto", { id: ids.kiri1 })).to.include({ enviada: true });
+    expect(await hf.executeTool("enviarFotoProducto", { id: ids.oculta })).to.include({ enviada: false, motivo: "producto_no_encontrado" });
+    expect(hf.fotos()).to.deep.equal(["https://res.cloudinary.com/demo/image/upload/v1/kiri.jpg"]);
   });
 
   it("verProducto: detalle público con las otras variantes visibles, sin costos", async () => {

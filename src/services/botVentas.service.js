@@ -74,7 +74,7 @@ export const crearBotVentas = ({
      * @param {object} p
      * @param {object} p.conversacion - la conversación ya actualizada por registrarEntrante
      * @param {object} p.mensaje - el mensaje del cliente recién guardado
-     * @returns {Promise<{accion:'nada', razon:string} | {accion:'responder', texto:string} | {accion:'derivar', motivo:string, texto:string}>}
+     * @returns {Promise<{accion:'nada', razon:string} | {accion:'responder', texto:string, fotos?:string[]} | {accion:'derivar', motivo:string, texto:string}>}
      */
     async procesarMensaje({ conversacion, mensaje }) {
       const info = await getInfoPublica();
@@ -123,7 +123,8 @@ export const crearBotVentas = ({
         return derivar(conversacion, "error_ia", `El bot no pudo responder (${r.motivo}).`, info);
       }
       if (derivacion) return { accion: "derivar", motivo: derivacion.motivo, texto: r.texto };
-      return { accion: "responder", texto: r.texto };
+      const fotos = herramientas.fotos?.() ?? [];
+      return fotos.length ? { accion: "responder", texto: r.texto, fotos } : { accion: "responder", texto: r.texto };
     },
   };
 };
