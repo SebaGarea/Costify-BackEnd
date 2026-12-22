@@ -11,7 +11,14 @@ import logger from "../config/logger.js";
 // Variables de entorno (nunca en el código):
 //   META_APP_SECRET         secreto con el que Meta firma los webhooks
 //   META_VERIFY_TOKEN       texto que elegís vos y cargás igual en el panel de Meta
-//   INSTAGRAM_ACCESS_TOKEN  token de la cuenta (instagram_business_basic + instagram_business_manage_messages)
+//   INSTAGRAM_ACCESS_TOKEN  token para mandar mensajes (ver los dos modos abajo)
+//   INSTAGRAM_ACCOUNT_ID    id de la cuenta profesional de Instagram. Elige el modo:
+//     - con INSTAGRAM_ACCOUNT_ID → "Unified login" / Facebook Login (apps nuevas):
+//         POST https://graph.facebook.com/<versión>/<INSTAGRAM_ACCOUNT_ID>/messages
+//         token de usuario del sistema (SUAT) o de página con instagram_basic + instagram_manage_messages
+//     - sin INSTAGRAM_ACCOUNT_ID → Instagram Login (apps viejas):
+//         POST https://graph.instagram.com/<versión>/me/messages
+//         token de Instagram con instagram_business_basic + instagram_business_manage_messages
 //   INSTAGRAM_API_VERSION   default v26.0
 //   INSTAGRAM_MODO_PRUEBA   "true" = no manda nada a Meta, solo lo registra en el log
 
@@ -106,6 +113,17 @@ export const dividirMensaje = (texto, maxBytes = LIMITE_BYTES_MENSAJE) => {
   return partes.filter(Boolean);
 };
 
+/** URL de envío según el modo (ver arriba). El id se valida para que no se arme otra ruta. */
+export const urlEnvio = () => {
+  const version = env("INSTAGRAM_API_VERSION") || API_VERSION_DEFAULT;
+  const cuenta = env("INSTAGRAM_ACCOUNT_ID");
+  if (cuenta) {
+    if (!/^\d+$/.test(cuenta)) throw new Error("INSTAGRAM_ACCOUNT_ID tiene que ser solo números");
+    return `https://graph.facebook.com/${version}/${cuenta}/messages`;
+  }
+  return `https://graph.instagram.com/${version}/me/messages`;
+};
+
 const esTransitorio = (status) => status === 429 || status >= 500;
 let dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Solo para tests. */
@@ -129,7 +147,7 @@ export const enviarTexto = async ({ clienteId, texto, fetchImpl = globalThis.fet
 
   const token = env("INSTAGRAM_ACCESS_TOKEN");
   if (!token) throw new Error("INSTAGRAM_ACCESS_TOKEN no está configurado");
-  const url = `https://graph.instagram.com/${env("INSTAGRAM_API_VERSION") || API_VERSION_DEFAULT}/me/messages`;
+  const url = urlEnvio();
 
   const ids = [];
   for (const parte of partes) {

@@ -7,10 +7,11 @@ import {
   dividirMensaje,
   enviarTexto,
   __setDormir,
+  urlEnvio,
   LIMITE_BYTES_MENSAJE,
 } from "../../../src/services/instagram.service.js";
 
-const ENV = ["META_APP_SECRET", "META_VERIFY_TOKEN", "INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_MODO_PRUEBA", "INSTAGRAM_API_VERSION"];
+const ENV = ["META_APP_SECRET", "META_VERIFY_TOKEN", "INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_MODO_PRUEBA", "INSTAGRAM_API_VERSION", "INSTAGRAM_ACCOUNT_ID"];
 const respuesta = (status, body, headers = {}) => ({
   ok: status >= 200 && status < 300,
   status,
@@ -157,6 +158,29 @@ describe("instagram.service (canal Instagram del bot)", () => {
       expect(pedidos[0].url).to.equal("https://graph.instagram.com/v26.0/me/messages");
       expect(pedidos[0].opts.headers.Authorization).to.equal("Bearer tok");
       expect(JSON.parse(pedidos[0].opts.body)).to.deep.equal({ recipient: { id: "C1" }, message: { text: "Hola" } });
+    });
+
+    it("Unified login: con INSTAGRAM_ACCOUNT_ID manda a graph.facebook.com/<id>/messages", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "suat";
+      process.env.INSTAGRAM_ACCOUNT_ID = "17841400000000000";
+      let url;
+      const ids = await enviarTexto({
+        clienteId: "C1",
+        texto: "Hola",
+        fetchImpl: async (u) => {
+          url = u;
+          return respuesta(200, { recipient_id: "C1", message_id: "mid-2" });
+        },
+      });
+      expect(url).to.equal("https://graph.facebook.com/v26.0/17841400000000000/messages");
+      expect(ids).to.deep.equal(["mid-2"]);
+    });
+
+    it("INSTAGRAM_ACCOUNT_ID inválido: no arma la URL", () => {
+      process.env.INSTAGRAM_ACCOUNT_ID = "123/../otra";
+      expect(() => urlEnvio()).to.throw("solo números");
+      process.env.INSTAGRAM_ACCOUNT_ID = "";
+      expect(urlEnvio()).to.equal("https://graph.instagram.com/v26.0/me/messages");
     });
 
     it("reintenta ante 429 y 500", async () => {
