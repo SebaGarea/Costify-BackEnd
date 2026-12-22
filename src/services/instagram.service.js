@@ -132,6 +132,45 @@ export const __setDormir = (fn) => {
 };
 
 /**
+ * POST a la API de mensajes con reintentos (red caída, 429 y 5xx). Devuelve el message_id de Meta.
+ * No se loguea el token ni el contenido: solo el error de Meta.
+ */
+const postearMensaje = async ({ clienteId, message, fetchImpl }) => {
+  const token = env("INSTAGRAM_ACCESS_TOKEN");
+  if (!token) throw new Error("INSTAGRAM_ACCESS_TOKEN no está configurado");
+  const url = urlEnvio();
+
+  let intento = 0;
+  for (;;) {
+    let res;
+    try {
+      res = await fetchImpl(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ recipient: { id: clienteId }, message }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (err) {
+      if (intento < MAX_REINTENTOS) {
+        await dormir(500 * 2 ** intento++);
+        continue;
+      }
+      throw new Error(`Instagram: no se pudo conectar (${err.message})`);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.message_id) return String(data.message_id);
+    if (esTransitorio(res.status) && intento < MAX_REINTENTOS) {
+      const ra = Number(res.headers?.get?.("retry-after"));
+      await dormir(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 10000) : 500 * 2 ** intento);
+      intento++;
+      continue;
+    }
+    const detalle = data?.error ? `${data.error.code ?? ""} ${data.error.message ?? ""}`.trim() : `HTTP ${res.status}`;
+    throw new Error(`Instagram rechazó el mensaje: ${detalle}`);
+  }
+};
+
+/**
  * Manda un texto a un cliente. Devuelve los message_id de Meta, uno por parte.
  * En modo prueba no llama a Meta y devuelve ids "prueba-…".
  * Lanza si Meta rechaza o no responde después de los reintentos.
@@ -145,44 +184,34 @@ export const enviarTexto = async ({ clienteId, texto, fetchImpl = globalThis.fet
     return partes.map(() => `prueba-${crypto.randomUUID()}`);
   }
 
-  const token = env("INSTAGRAM_ACCESS_TOKEN");
-  if (!token) throw new Error("INSTAGRAM_ACCESS_TOKEN no está configurado");
-  const url = urlEnvio();
-
   const ids = [];
-  for (const parte of partes) {
-    let intento = 0;
-    for (;;) {
-      let res;
-      try {
-        res = await fetchImpl(url, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ recipient: { id: clienteId }, message: { text: parte } }),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-        });
-      } catch (err) {
-        if (intento < MAX_REINTENTOS) {
-          await dormir(500 * 2 ** intento++);
-          continue;
-        }
-        throw new Error(`Instagram: no se pudo conectar (${err.message})`);
-      }
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.message_id) {
-        ids.push(String(data.message_id));
-        break;
-      }
-      if (esTransitorio(res.status) && intento < MAX_REINTENTOS) {
-        const ra = Number(res.headers?.get?.("retry-after"));
-        await dormir(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 10000) : 500 * 2 ** intento);
-        intento++;
-        continue;
-      }
-      // No se loguea el token ni el texto: solo el error de Meta.
-      const detalle = data?.error ? `${data.error.code ?? ""} ${data.error.message ?? ""}`.trim() : `HTTP ${res.status}`;
-      throw new Error(`Instagram rechazó el mensaje: ${detalle}`);
-    }
-  }
+  for (const parte of partes) ids.push(await postearMensaje({ clienteId, message: { text: parte }, fetchImpl }));
   return ids;
+};
+
+/**
+ * Manda una imagen (por URL pública https) a un cliente como adjunto de imagen. Devuelve el message_id.
+ * Las fotos de Cloudinary se piden en JPG de hasta 1080 px de ancho: Meta rechaza formatos raros y archivos grandes.
+ * En modo prueba no llama a Meta. Lanza si Meta rechaza o no responde después de los reintentos.
+ */
+export const urlImagenParaMeta = (url) => {
+  const u = String(url ?? "").trim();
+  return /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(u) && !/\/upload\/[^/]*f_jpg/i.test(u)
+    ? u.replace("/upload/", "/upload/f_jpg,q_auto,w_1080/")
+    : u;
+};
+
+export const enviarImagen = async ({ clienteId, url, fetchImpl = globalThis.fetch, forzarPrueba = false }) => {
+  const imagen = urlImagenParaMeta(url);
+  if (!clienteId || !/^https:\/\/\S+$/i.test(imagen)) throw new Error("Instagram: la imagen tiene que ser una URL https");
+
+  if (forzarPrueba || modoPrueba()) {
+    logger.info("Instagram (modo prueba): no se envía la imagen a Meta", { clienteId });
+    return `prueba-${crypto.randomUUID()}`;
+  }
+  return postearMensaje({
+    clienteId,
+    message: { attachment: { type: "image", payload: { url: imagen } } },
+    fetchImpl,
+  });
 };

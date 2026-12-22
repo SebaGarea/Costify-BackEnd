@@ -48,6 +48,18 @@ describe('botVentas.service (decide qué hace el bot)', () => {
     delete process.env.BOT_LIMITE_MENSAJES_HORA;
   });
 
+  it('si la IA pidió fotos de productos, las devuelve junto con el texto', async () => {
+    herramientas.fotos = () => ['https://x.test/kiri.jpg'];
+    const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: MSG });
+    expect(r).to.deep.equal({ accion: 'responder', texto: 'Sale $120.000.', fotos: ['https://x.test/kiri.jpg'] });
+  });
+
+  it('sin fotos pedidas, la respuesta no trae la clave fotos', async () => {
+    herramientas.fotos = () => [];
+    const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: MSG });
+    expect(r).to.deep.equal({ accion: 'responder', texto: 'Sale $120.000.' });
+  });
+
   it('responde con la IA usando el historial y las herramientas públicas', async () => {
     const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: MSG });
 

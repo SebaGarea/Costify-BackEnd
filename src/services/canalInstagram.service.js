@@ -19,6 +19,7 @@ export const crearCanalInstagram = ({
   conversaciones = conversacionesService,
   bot = botVentas,
   enviar = instagram.enviarTexto,
+  enviarImagen = instagram.enviarImagen,
   aviso = avisoDerivacion,
   esperaEcoMs = ESPERA_ECO_MS_DEFAULT,
   dormir = (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -85,6 +86,30 @@ export const crearCanalInstagram = ({
     return { enviado: true, ids };
   };
 
+  // Fotos de producto después del texto. Si una falla, se avisa en el log y se sigue: el cliente ya tiene la respuesta.
+  const enviarFotos = async (conversacion, fotos, { forzarPrueba = false } = {}) => {
+    const enviadas = [];
+    for (const url of fotos) {
+      try {
+        const id = await enviarImagen({ clienteId: conversacion.clienteId, url, forzarPrueba });
+        recordarEnviado(id);
+        await conversaciones.registrarRespuestaBot(conversacion._id, {
+          texto: "[Se envió la foto del producto]",
+          tipo: "imagen",
+          mediaUrl: url,
+          metaMessageId: id,
+        });
+        enviadas.push(url);
+      } catch (err) {
+        logger.warn("Instagram: no se pudo enviar la foto del producto", {
+          conversacionId: String(conversacion._id),
+          error: err.message,
+        });
+      }
+    }
+    return enviadas;
+  };
+
   const procesarEntrante = async (ev, opciones = {}) => {
     const r = await conversaciones.registrarEntrante({
       canal: CANAL,
@@ -101,6 +126,9 @@ export const crearCanalInstagram = ({
     const decision = await bot.procesarMensaje({ conversacion: r.conversacion, mensaje: r.mensaje });
     if (decision.accion === "nada" || !decision.texto) return { decision, conversacionId: r.conversacion._id };
     const envio = await responder(r.conversacion, decision.texto, opciones);
+    if (envio.enviado && decision.accion === "responder" && decision.fotos?.length) {
+      envio.fotos = await enviarFotos(r.conversacion, decision.fotos, opciones);
+    }
     // Si el envío falló, responder ya derivó y avisó.
     if (decision.accion === "derivar" && envio.motivo !== "error_envio") await avisar(r.conversacion._id, opciones);
     return { decision, envio, conversacionId: r.conversacion._id };
