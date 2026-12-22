@@ -108,3 +108,25 @@ export const validacionIdProducto = [
     next();
   },
 ];
+
+// PATCH /productos/:id/stock — { delta } suma o resta; { valor } fija el número. varianteId si el producto tiene variantes.
+export const validacionAjusteStock = [
+  param("id").isMongoId().withMessage("ID de producto no válido"),
+  body("varianteId").optional({ values: "falsy" }).isMongoId().withMessage("La variante no es válida"),
+  body("delta").optional({ values: "null" }).isInt({ min: -100000, max: 100000 }).withMessage("delta debe ser un número entero").toInt(),
+  body("valor").optional({ values: "null" }).isInt({ min: 0, max: 100000 }).withMessage("valor debe ser un entero desde 0").toInt(),
+  body().custom((b) => {
+    const tieneDelta = b?.delta !== undefined && b?.delta !== null;
+    const tieneValor = b?.valor !== undefined && b?.valor !== null;
+    if (tieneDelta === tieneValor) throw new Error("Mandá delta o valor, uno de los dos");
+    return true;
+  }),
+  (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      logger.warn('Validación de ajuste de stock fallida', { errores: errors.array() });
+      return res.status(400).json({ errores: errors.array() });
+    }
+    next();
+  },
+];

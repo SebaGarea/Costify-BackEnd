@@ -135,4 +135,27 @@ describe("ProductoService", () => {
       expect(err).to.equal(original);
     });
   });
+
+  describe("stock y variantes", () => {
+    it("crear con variantes: el stock es la suma", async () => {
+      daoMock.create.callsFake(async (d) => ({ _id: "1", ...d }));
+      await service.createProducto({ nombre: "Kiri", stock: "9", variantes: JSON.stringify([{ nombre: "Negra", stock: 2 }, { nombre: "Blanca", stock: 1 }]) });
+      const guardado = daoMock.create.firstCall.args[0];
+      expect(guardado.stock).to.equal(3);
+      expect(guardado.variantes).to.deep.equal([{ nombre: "Negra", stock: 2 }, { nombre: "Blanca", stock: 1 }]);
+    });
+
+    it("editar no cambia el stock (se ajusta aparte)", async () => {
+      daoMock.update.resolves({ _id: "1", nombre: "Mesa" });
+      await service.updateProducto("1", { nombre: "Mesa", stock: "7" });
+      expect(daoMock.update.firstCall.args[1]).to.deep.equal({ nombre: "Mesa" });
+    });
+
+    it("editar variantes: no guarda nada si se quita una variante con stock", async () => {
+      daoMock.getById.resolves({ _id: "1", stock: 2, variantes: [{ _id: "v1", nombre: "Negra", stock: 2 }] });
+      const err = await service.updateProducto("1", { nombre: "Mesa", variantes: "[]" }).catch((e) => e);
+      expect(err.status).to.equal(400);
+      expect(daoMock.update.called).to.equal(false);
+    });
+  });
 });

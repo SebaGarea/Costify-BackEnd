@@ -1,0 +1,29 @@
+# Para probar Costify en tu PC con una base LOCAL de prueba (nunca la de producción).
+# No usa ningún .env: todo lo necesario está acá, con valores de prueba.
+#
+#   docker compose -f docker-compose.local.yml up -d --build
+#   docker compose -f docker-compose.local.yml run --rm api node scripts/seed-demo.js
+#
+# API en http://localhost:8080 · usuario demo@costify.com / Demo1234 (lo crea el seed).
+# Para borrar todo: docker compose -f docker-compose.local.yml down -v
+services:
+  api:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      MONGO_URL: mongodb://mongo:27017
+      DB_NAME: costify_demo
+      DEMO_MODE: "true"
+      JWT_SECRET: solo-para-probar-en-local
+      CORS_ORIGINS: http://localhost:5173
+      FRONTEND_URL: http://localhost:5173
+    depends_on:
+      - mongo
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo-local:/data/db
+volumes:
+  mongo-local:

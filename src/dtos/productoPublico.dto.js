@@ -12,6 +12,7 @@ export const CAMPOS_PRODUCTO_PUBLICO = [
   "descripcion",
   "precio",
   "hayStock",
+  "opciones",
   "disponibilidad",
   "foto",
 ];
@@ -42,6 +43,15 @@ export const disponibilidad = (producto = {}) => {
   return "Sin stock por ahora: se fabrica a pedido; el plazo lo confirma una persona.";
 };
 
+/**
+ * Opciones del producto (variantes con stock propio, por ejemplo "Estructura negra"),
+ * solo con nombre y si hay stock: nunca la cantidad exacta. "Sin especificar" es interna.
+ */
+const opcionesPublicas = (producto) =>
+  (Array.isArray(producto.variantes) ? producto.variantes : [])
+    .filter((v) => texto(v?.nombre) && texto(v.nombre).toLowerCase() !== "sin especificar")
+    .map((v) => ({ nombre: texto(v.nombre), hayStock: Number(v.stock) > 0 }));
+
 /** Precio redondeado, o null si no hay un precio válido ("a consultar"). */
 const precioPublico = (producto) => {
   const p = numero(producto.precioActual ?? producto.precio);
@@ -62,6 +72,7 @@ export class ProductoPublicoDTO {
       descripcion: texto(producto.descripcionBot) || texto(producto.descripcion),
       precio: precioPublico(producto),
       hayStock: Number.isFinite(stock) && stock > 0,
+      opciones: opcionesPublicas(producto),
       disponibilidad: disponibilidad(producto),
       foto: Array.isArray(producto.imagenes) && producto.imagenes[0] ? String(producto.imagenes[0]) : null,
     };
