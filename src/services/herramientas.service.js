@@ -397,6 +397,7 @@ const buscarProducto = async ({ texto } = {}) => {
       nombre: `${d.nombre || ""} ${d.modelo || ""}`.trim(),
       precioVenta: d.precio,
       stock: d.stock,
+      ...(d.variantes?.length ? { stockPorVariante: d.variantes.map((v) => ({ variante: v.nombre, stock: v.stock })) } : {}),
       costoPlanilla: d.planillaCosto?.costoTotal ?? null,
       precioPlanilla: d.planillaCosto?.precioFinal ?? null,
     })),

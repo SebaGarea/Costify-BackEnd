@@ -34,6 +34,22 @@
  *           type: number
  *         stock:
  *           type: number
+ *           description: Stock total. Con variantes es la suma de las variantes. Se cambia con PATCH /productos/{id}/stock (el PUT lo ignora).
+ *         variantes:
+ *           type: array
+ *           description: Variantes con stock propio (por ejemplo color de estructura). Vacío = el producto usa solo stock. En POST y PUT se manda como JSON; en el PUT, las que ya existen (con _id) conservan su stock.
+ *           items:
+ *             type: object
+ *             properties:
+ *               _id:
+ *                 type: string
+ *               nombre:
+ *                 type: string
+ *                 maxLength: 60
+ *                 example: Estructura negra
+ *               stock:
+ *                 type: integer
+ *                 minimum: 0
  *         descripcionBot:
  *           type: string
  *           maxLength: 1000
@@ -380,4 +396,49 @@
  *                       faltantes: { type: array, items: { type: string, enum: [descripcion, precio, foto, diasFabricacion] } }
  *                       avisos: { type: array, items: { type: string, enum: [variante] } }
  *                       vistaPrevia: { type: object, description: Producto tal como lo ve el cliente en el bot }
+ */
+
+/**
+ * @swagger
+ * /productos/{id}/stock:
+ *   patch:
+ *     summary: Ajusta el stock de un producto o de una de sus variantes
+ *     description: Atómico y nunca deja el stock negativo. Mandá delta (sumar o restar) o valor (fijar), uno de los dos. Si el producto tiene variantes, varianteId es obligatorio.
+ *     tags: [Productos]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - name: id
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               varianteId:
+ *                 type: string
+ *               delta:
+ *                 type: integer
+ *                 example: -1
+ *               valor:
+ *                 type: integer
+ *                 minimum: 0
+ *     responses:
+ *       200:
+ *         description: Producto actualizado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Producto'
+ *       400:
+ *         description: Datos inválidos, stock insuficiente o falta elegir la variante
+ *       404:
+ *         description: Producto o variante no encontrados
+ *       409:
+ *         description: El stock cambió mientras se ajustaba; reintentar
  */

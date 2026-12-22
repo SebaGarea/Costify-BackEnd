@@ -1,6 +1,13 @@
 import mongoose from 'mongoose';
 const { Schema } = mongoose;
 
+// Variante con stock propio (por ejemplo "Estructura negra"). Si un producto tiene
+// variantes, `stock` es la suma de todas (ver src/services/stock.service.js).
+const VarianteSchema = new Schema({
+  nombre: { type: String, required: true, trim: true },
+  stock: { type: Number, default: 0, min: 0 },
+});
+
 const ProductoSchema = new Schema({
   nombre: { type: String, required: true },
   descripcion: { type: String },
@@ -12,6 +19,7 @@ const ProductoSchema = new Schema({
   activo: { type: Boolean, default: true },
   precio: { type: Number, required: true },
   stock:{type:Number, default: 0},
+  variantes: { type: [VarianteSchema], default: [] }, // Vacío = el producto usa solo `stock`
 
   // Bot de ventas. Todos opcionales: los productos que no los tienen siguen funcionando.
   descripcionBot: { type: String, trim: true, default: "" }, // Texto para clientes; vacío = se usa `descripcion`

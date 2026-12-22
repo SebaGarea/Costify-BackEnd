@@ -61,9 +61,26 @@ describe('ProductoPublicoDTO (bot de ventas)', () => {
       descripcion: 'Mesa ratona de hierro y madera, 90x50 cm.',
       precio: 123457,
       hayStock: true,
+      opciones: [],
       disponibilidad: 'En stock, se despacha en 2 días.',
       foto: 'https://img/1.jpg',
     });
+  });
+
+  it('variantes: solo nombre y si hay stock, sin la cantidad ni "Sin especificar"', () => {
+    const dto = ProductoPublicoDTO.from({
+      ...productoInterno(),
+      variantes: [
+        { _id: 'v1', nombre: 'Estructura negra', stock: 2 },
+        { _id: 'v2', nombre: 'Estructura blanca', stock: 0 },
+        { _id: 'v3', nombre: 'Sin especificar', stock: 1 },
+      ],
+    });
+    expect(dto.opciones).to.deep.equal([
+      { nombre: 'Estructura negra', hayStock: true },
+      { nombre: 'Estructura blanca', hayStock: false },
+    ]);
+    expect(JSON.stringify(dto.opciones)).to.not.include('"stock"');
   });
 
   it('producto viejo sin campos del bot: usa la descripción común, precio base y sin foto', () => {

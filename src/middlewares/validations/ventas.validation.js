@@ -8,6 +8,7 @@ export const validacionCreateVenta = [
     .optional({ checkFalsy: true })
     .isMongoId()
     .withMessage("El productoId debe ser válido"),
+  body("varianteId").optional({ values: "falsy" }).isMongoId().withMessage("La variante no es válida"),
   body("cantidad").isInt({ min: 1 }).withMessage("La cantidad debe ser mayor a cero"),
   body("descontarStock").optional().isBoolean().withMessage("descontarStock debe ser verdadero o falso"),
   body("valorEnvio").optional().isFloat({ min: 0 }).withMessage("El valor de envío debe ser positivo"),
@@ -31,6 +32,7 @@ export const validacionUpdateVenta = [
     .optional({ checkFalsy: true })
     .isMongoId()
     .withMessage("El productoId debe ser válido"),
+  body("varianteId").optional({ values: "falsy" }).isMongoId().withMessage("La variante no es válida"),
   body("cantidad").optional().isInt({ min: 1 }).withMessage("La cantidad debe ser mayor a cero"),
   body("descontarStock").optional().isBoolean().withMessage("descontarStock debe ser verdadero o falso"),
   body("valorEnvio").optional().isFloat({ min: 0 }).withMessage("El valor de envío debe ser positivo"),
