@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import { crearCanalInstagram } from "../../../src/services/canalInstagram.service.js";
+import { dividirMensaje } from "../../../src/services/instagram.service.js";
 
 const enVentana = () => new Date(Date.now() + 60 * 60 * 1000);
 
@@ -121,6 +122,147 @@ describe("canalInstagram.service (webhook → bot → envío)", () => {
       });
       await canal.procesarEvento(entrante({ metaMessageId: "m2" }));
       expect(imagenes).to.equal(0);
+    });
+  });
+
+  describe("eco del bot cuando el id de Meta no coincide (login unificado)", () => {
+    // El id que devuelve la API al enviar (mid-bot-*) NO es el mid del eco (eco-*): hay que reconocerlo por contenido.
+    const TEXTO = "Tenemos la mesa Kiri-Khan a $450.000. ¿Querés que te mande la foto?";
+    let reloj;
+    const canal = ({ decision, enviar, enviarImagen } = {}) =>
+      crearCanalInstagram({
+        conversaciones,
+        bot: { procesarMensaje: async () => decision ?? { accion: "responder", texto: TEXTO } },
+        enviar: enviar ?? (async ({ texto }) => dividirMensaje(texto).map((_, i) => `mid-bot-${i}`)),
+        enviarImagen: enviarImagen ?? (async () => "mid-bot-img"),
+        aviso: { avisar: async () => {} },
+        esperaEcoMs: 0,
+        ahora: () => reloj,
+      });
+    const eco = (extra = {}) => ({ tipo: "eco", clienteId: "C1", metaMessageId: "eco-1", texto: TEXTO, tipoMensaje: "texto", ...extra });
+
+    beforeEach(() => {
+      reloj = 1_000_000;
+    });
+
+    it("el eco de la respuesta de texto del bot NO se toma como una persona", async () => {
+      const c = canal();
+      await c.procesarEvento(entrante());
+      expect(await c.procesarEvento(eco())).to.deep.equal({ eco: "bot" });
+      expect(humanos).to.have.length(0);
+    });
+
+    it("tolera que Meta cambie espacios, saltos de línea o comillas", async () => {
+      const c = canal({ decision: { accion: "responder", texto: 'Sale $450.000.\n¿Te sirve "así"?' } });
+      await c.procesarEvento(entrante());
+      expect(await c.procesarEvento(eco({ texto: "Sale $450.000. ¿Te sirve “así”?" }))).to.deep.equal({ eco: "bot" });
+      expect(humanos).to.have.length(0);
+    });
+
+    it("un mensaje largo se manda en partes y cada eco se reconoce", async () => {
+      const largo = Array.from({ length: 90 }, (_, i) => `Frase número ${i} del presupuesto con detalle.`).join(" ");
+      const partes = dividirMensaje(largo);
+      expect(partes.length).to.be.greaterThan(1);
+      const c = canal({ decision: { accion: "responder", texto: largo } });
+      await c.procesarEvento(entrante());
+      for (const [i, parte] of partes.entries()) {
+        expect(await c.procesarEvento(eco({ metaMessageId: `eco-${i}`, texto: parte })), `parte ${i}`).to.deep.equal({ eco: "bot" });
+      }
+      expect(humanos).to.have.length(0);
+    });
+
+    it("el eco de una foto del bot (otro mid, sin texto) tampoco pausa al bot", async () => {
+      const c = canal({ decision: { accion: "responder", texto: TEXTO, fotos: ["https://x.test/kiri.jpg"] } });
+      await c.procesarEvento(entrante());
+      expect(await c.procesarEvento(eco())).to.deep.equal({ eco: "bot" });
+      expect(await c.procesarEvento(eco({ metaMessageId: "eco-foto", texto: "", tipoMensaje: "imagen" }))).to.deep.equal({ eco: "bot" });
+      expect(humanos).to.have.length(0);
+    });
+
+    it("recorrido completo desde el payload de Meta: mensaje → respuesta + foto → ecos → conversación sigue en bot", async () => {
+      const c = canal({ decision: { accion: "responder", texto: TEXTO, fotos: ["https://x.test/kiri.jpg"] } });
+      await c.procesarWebhook({
+        object: "instagram",
+        entry: [{ messaging: [{ sender: { id: "C1" }, recipient: { id: "B" }, timestamp: 1, message: { mid: "in-1", text: "Valor de la kirikan?" } }] }],
+      });
+      const r = await c.procesarWebhook({
+        object: "instagram",
+        entry: [
+          {
+            messaging: [
+              { sender: { id: "B" }, recipient: { id: "C1" }, timestamp: 2, message: { mid: "eco-texto", is_echo: true, text: TEXTO } },
+              { sender: { id: "B" }, recipient: { id: "C1" }, timestamp: 3, message: { mid: "eco-img", is_echo: true, attachments: [{ type: "image", payload: { url: "https://lookaside.fbsbx.com/x" } }] } },
+            ],
+          },
+        ],
+      });
+      expect(r).to.deep.equal([{ eco: "bot" }, { eco: "bot" }]);
+      expect(humanos).to.have.length(0);
+    });
+
+    it("el mismo eco reenviado por Meta (mismo mid) se sigue reconociendo", async () => {
+      const c = canal();
+      await c.procesarEvento(entrante());
+      expect(await c.procesarEvento(eco())).to.deep.equal({ eco: "bot" });
+      expect(await c.procesarEvento(eco())).to.deep.equal({ eco: "bot" });
+      expect(humanos).to.have.length(0);
+    });
+
+    it("una persona que escribe otra cosa desde la app SÍ pausa al bot", async () => {
+      const c = canal();
+      await c.procesarEvento(entrante());
+      await c.procesarEvento(eco());
+      const r = await c.procesarEvento(eco({ metaMessageId: "eco-persona", texto: "Hola, soy Sebi, te paso el precio por acá" }));
+      expect(r).to.deep.equal({ eco: "humano" });
+      expect(humanos).to.have.length(1);
+    });
+
+    it("cada envío reconoce un solo eco: si una persona repite el mismo texto después, cuenta como persona", async () => {
+      const c = canal();
+      await c.procesarEvento(entrante());
+      expect(await c.procesarEvento(eco({ metaMessageId: "eco-a" }))).to.deep.equal({ eco: "bot" });
+      expect(await c.procesarEvento(eco({ metaMessageId: "eco-b" }))).to.deep.equal({ eco: "humano" });
+    });
+
+    it("no confunde clientes: el mismo texto dirigido a otra persona es de una persona", async () => {
+      const c = canal();
+      await c.procesarEvento(entrante());
+      expect(await c.procesarEvento(eco({ clienteId: "OTRO", metaMessageId: "eco-otro" }))).to.deep.equal({ eco: "humano" });
+    });
+
+    it("pasada la ventana, un eco con ese texto ya no se asocia al bot", async () => {
+      const c = canal();
+      await c.procesarEvento(entrante());
+      reloj += 6 * 60 * 1000;
+      expect(await c.procesarEvento(eco())).to.deep.equal({ eco: "humano" });
+    });
+
+    it("si el envío falló, no queda anotado: ese texto después es de una persona", async () => {
+      const c = canal({
+        enviar: async () => {
+          throw new Error("Meta caído");
+        },
+      });
+      await c.procesarEvento(entrante());
+      expect(await c.procesarEvento(eco())).to.deep.equal({ eco: "humano" });
+    });
+
+    it("el modo prueba no anota nada (no sale nada a Meta)", async () => {
+      const c = canal();
+      await c.procesarEvento(entrante(), { forzarPrueba: true });
+      expect(await c.procesarEvento(eco())).to.deep.equal({ eco: "humano" });
+    });
+
+    it("una foto que no se pudo enviar no deja anotado su eco", async () => {
+      const c = canal({
+        decision: { accion: "responder", texto: TEXTO, fotos: ["https://x.test/kiri.jpg"] },
+        enviarImagen: async () => {
+          throw new Error("Meta rechazó la imagen");
+        },
+      });
+      await c.procesarEvento(entrante());
+      expect(await c.procesarEvento(eco())).to.deep.equal({ eco: "bot" });
+      expect(await c.procesarEvento(eco({ metaMessageId: "eco-foto", texto: "", tipoMensaje: "imagen" }))).to.deep.equal({ eco: "humano" });
     });
   });
 

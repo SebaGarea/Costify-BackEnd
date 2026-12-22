@@ -14,6 +14,16 @@ const CANAL = "instagram";
 // Se espera un poco antes de decidir que el eco lo escribió una persona.
 const ESPERA_ECO_MS_DEFAULT = 3000;
 const MAX_IDS_RECIENTES = 500;
+// Con el login unificado de Meta, el id que devuelve la API al enviar NO es el mid del eco (formatos distintos),
+// así que el eco del bot se reconoce por cliente + tipo + contenido dentro de esta ventana.
+const VENTANA_ECO_MS_DEFAULT = 5 * 60 * 1000;
+const MAX_ENVIOS_PENDIENTES = 300;
+
+// Texto comparable: solo letras y números en minúscula (Meta puede cambiar espacios, saltos o comillas).
+const claveTexto = (texto) => {
+  const limpio = String(texto ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return limpio || String(texto ?? "").trim();
+};
 
 export const crearCanalInstagram = ({
   conversaciones = conversacionesService,
@@ -22,6 +32,8 @@ export const crearCanalInstagram = ({
   enviarImagen = instagram.enviarImagen,
   aviso = avisoDerivacion,
   esperaEcoMs = ESPERA_ECO_MS_DEFAULT,
+  ventanaEcoMs = VENTANA_ECO_MS_DEFAULT,
+  ahora = () => Date.now(),
   dormir = (ms) => new Promise((r) => setTimeout(r, ms)),
 } = {}) => {
   // ids que mandó el bot hace poco (en memoria, para el caso del eco que llega antes de guardar)
@@ -29,6 +41,33 @@ export const crearCanalInstagram = ({
   const recordarEnviado = (id) => {
     enviadosRecientes.add(id);
     if (enviadosRecientes.size > MAX_IDS_RECIENTES) enviadosRecientes.delete(enviadosRecientes.values().next().value);
+  };
+
+  // Lo que el bot mandó y todavía no tuvo su eco: { clienteId, tipo: "texto"|"imagen", clave, hasta }.
+  // Se anota ANTES de enviar y se saca si el envío falla.
+  let enviosPendientes = [];
+  const anotarEnvio = (clienteId, tipo, texto) => {
+    const t = ahora();
+    enviosPendientes = enviosPendientes.filter((e) => e.hasta > t).slice(-(MAX_ENVIOS_PENDIENTES - 1));
+    const envio = { clienteId: String(clienteId), tipo, clave: tipo === "texto" ? claveTexto(texto) : null, hasta: t + ventanaEcoMs };
+    enviosPendientes.push(envio);
+    return envio;
+  };
+  const olvidarEnvio = (envio) => {
+    enviosPendientes = enviosPendientes.filter((e) => e !== envio);
+  };
+  // ¿Este eco es de algo que mandó el bot? Si sí, lo consume (cada envío reconoce un solo eco).
+  const consumirEnvio = (ev) => {
+    const t = ahora();
+    const tipo = ev.tipoMensaje === "imagen" ? "imagen" : ev.tipoMensaje === "texto" ? "texto" : null;
+    if (!tipo) return false;
+    const clave = tipo === "texto" ? claveTexto(ev.texto) : null;
+    const i = enviosPendientes.findIndex(
+      (e) => e.hasta > t && e.clienteId === String(ev.clienteId) && e.tipo === tipo && e.clave === clave
+    );
+    if (i === -1) return false;
+    enviosPendientes.splice(i, 1);
+    return true;
   };
 
   // Una cola por cliente: los mensajes de una misma persona se procesan en orden.
@@ -61,9 +100,13 @@ export const crearCanalInstagram = ({
       return { enviado: false, motivo: "fuera_de_ventana", ids: [] };
     }
     let ids;
+    const anotados = forzarPrueba
+      ? []
+      : instagram.dividirMensaje(texto).map((parte) => anotarEnvio(conversacion.clienteId, "texto", parte));
     try {
       ids = await enviar({ clienteId: conversacion.clienteId, texto, forzarPrueba });
     } catch (err) {
+      anotados.forEach(olvidarEnvio);
       logger.error("Instagram: no se pudo enviar la respuesta del bot", {
         conversacionId: String(conversacion._id),
         error: err.message,
@@ -90,6 +133,7 @@ export const crearCanalInstagram = ({
   const enviarFotos = async (conversacion, fotos, { forzarPrueba = false } = {}) => {
     const enviadas = [];
     for (const url of fotos) {
+      const anotado = forzarPrueba ? null : anotarEnvio(conversacion.clienteId, "imagen");
       try {
         const id = await enviarImagen({ clienteId: conversacion.clienteId, url, forzarPrueba });
         recordarEnviado(id);
@@ -101,6 +145,7 @@ export const crearCanalInstagram = ({
         });
         enviadas.push(url);
       } catch (err) {
+        if (anotado) olvidarEnvio(anotado);
         logger.warn("Instagram: no se pudo enviar la foto del producto", {
           conversacionId: String(conversacion._id),
           error: err.message,
@@ -134,10 +179,19 @@ export const crearCanalInstagram = ({
     return { decision, envio, conversacionId: r.conversacion._id };
   };
 
+  // Eco reconocido como del bot: se recuerda su mid para que un reintento del webhook también lo reconozca.
+  const esEcoDelBot = (ev) => {
+    if (enviadosRecientes.has(ev.metaMessageId) || consumirEnvio(ev)) {
+      recordarEnviado(ev.metaMessageId);
+      return true;
+    }
+    return false;
+  };
+
   const procesarEco = async (ev) => {
-    if (enviadosRecientes.has(ev.metaMessageId)) return { eco: "bot" };
+    if (esEcoDelBot(ev)) return { eco: "bot" };
     if (esperaEcoMs > 0) await dormir(esperaEcoMs);
-    if (enviadosRecientes.has(ev.metaMessageId)) return { eco: "bot" };
+    if (esEcoDelBot(ev)) return { eco: "bot" };
     const r = await conversaciones.registrarRespuestaHumana({
       canal: CANAL,
       clienteId: ev.clienteId,
