@@ -1,0 +1,170 @@
+import crypto from "node:crypto";
+import logger from "../config/logger.js";
+
+// Canal Instagram del bot de ventas (A6): habla con la API de Instagram (Instagram Login).
+// - Verifica la suscripción del webhook (GET con hub.verify_token).
+// - Verifica la firma de cada webhook (X-Hub-Signature-256, HMAC-SHA256 con el app secret).
+// - Convierte el payload de Meta en eventos simples (mensaje del cliente / eco nuestro).
+// - Envía texto, cortado en partes de hasta 1000 bytes (límite de Meta), con reintentos.
+// No decide qué responder: eso es botVentas. No guarda nada: eso es conversaciones.
+//
+// Variables de entorno (nunca en el código):
+//   META_APP_SECRET         secreto con el que Meta firma los webhooks
+//   META_VERIFY_TOKEN       texto que elegís vos y cargás igual en el panel de Meta
+//   INSTAGRAM_ACCESS_TOKEN  token de la cuenta (instagram_business_basic + instagram_business_manage_messages)
+//   INSTAGRAM_API_VERSION   default v26.0
+//   INSTAGRAM_MODO_PRUEBA   "true" = no manda nada a Meta, solo lo registra en el log
+
+export const LIMITE_BYTES_MENSAJE = 1000;
+const API_VERSION_DEFAULT = "v26.0";
+const MAX_REINTENTOS = 3;
+const TIMEOUT_MS = 10000;
+
+const env = (k) => String(process.env[k] ?? "").trim();
+export const modoPrueba = () => env("INSTAGRAM_MODO_PRUEBA").toLowerCase() === "true";
+export const instagramConfigurado = () => Boolean(env("META_APP_SECRET") && env("INSTAGRAM_ACCESS_TOKEN"));
+
+const igualSeguro = (a, b) => {
+  const ba = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+};
+
+/** GET de verificación del webhook. Devuelve el challenge si el token coincide, si no null. */
+export const verificarSuscripcion = ({ mode, token, challenge } = {}) => {
+  const esperado = env("META_VERIFY_TOKEN");
+  if (!esperado || mode !== "subscribe" || !token || challenge === undefined) return null;
+  return igualSeguro(token, esperado) ? String(challenge) : null;
+};
+
+/** Firma X-Hub-Signature-256 = "sha256=" + HMAC-SHA256(cuerpo crudo, META_APP_SECRET). */
+export const verificarFirma = (rawBody, header, secret = env("META_APP_SECRET")) => {
+  if (!secret || !rawBody || typeof header !== "string" || !header.startsWith("sha256=")) return false;
+  const esperado = "sha256=" + crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+  return igualSeguro(header, esperado);
+};
+
+const TIPOS_ADJUNTO = { image: "imagen", audio: "audio", video: "video", ig_reel: "video", reel: "video" };
+
+/**
+ * Payload de Meta → eventos. Ignora lo que no es un mensaje (leídos, reacciones, borrados).
+ * @returns {Array<{tipo:'entrante'|'eco', clienteId:string, metaMessageId:string, texto:string, tipoMensaje:string, mediaUrl:string|null, fecha:Date}>}
+ */
+export const parsearWebhook = (body) => {
+  if (!body || body.object !== "instagram" || !Array.isArray(body.entry)) return [];
+  const eventos = [];
+  for (const entry of body.entry) {
+    for (const ev of Array.isArray(entry?.messaging) ? entry.messaging : []) {
+      const m = ev?.message;
+      if (!m || !m.mid || m.is_deleted || m.is_unsupported) continue;
+      const eco = Boolean(m.is_echo);
+      const clienteId = String((eco ? ev.recipient?.id : ev.sender?.id) ?? "");
+      if (!clienteId) continue;
+
+      const adjunto = Array.isArray(m.attachments) ? m.attachments[0] : null;
+      let tipoMensaje = "texto";
+      if (adjunto) tipoMensaje = TIPOS_ADJUNTO[adjunto.type] || "otro";
+      if (m.sticker_id || adjunto?.type === "like_heart") tipoMensaje = "sticker";
+      const texto = typeof m.text === "string" ? m.text : "";
+      if (tipoMensaje === "texto" && !texto.trim()) continue;
+
+      eventos.push({
+        tipo: eco ? "eco" : "entrante",
+        clienteId,
+        metaMessageId: String(m.mid),
+        texto,
+        tipoMensaje,
+        mediaUrl: adjunto?.payload?.url || null,
+        fecha: ev.timestamp ? new Date(Number(ev.timestamp)) : new Date(),
+      });
+    }
+  }
+  return eventos;
+};
+
+const bytes = (s) => Buffer.byteLength(s, "utf8");
+
+/** Corta un texto en partes de hasta maxBytes (UTF-8), sin romper palabras si se puede. */
+export const dividirMensaje = (texto, maxBytes = LIMITE_BYTES_MENSAJE) => {
+  const limpio = String(texto ?? "").trim();
+  if (!limpio) return [];
+  const partes = [];
+  let resto = limpio;
+  while (bytes(resto) > maxBytes) {
+    // El prefijo más largo (en caracteres) que entra en maxBytes.
+    const chars = Array.from(resto);
+    let n = 0;
+    let usados = 0;
+    while (n < chars.length && usados + bytes(chars[n]) <= maxBytes) usados += bytes(chars[n++]);
+    let corte = chars.slice(0, n).join("");
+    const ultimoEspacio = Math.max(corte.lastIndexOf("\n"), corte.lastIndexOf(" "));
+    if (ultimoEspacio > corte.length / 2) corte = corte.slice(0, ultimoEspacio);
+    partes.push(corte.trim());
+    resto = resto.slice(corte.length).trim();
+  }
+  if (resto) partes.push(resto);
+  return partes.filter(Boolean);
+};
+
+const esTransitorio = (status) => status === 429 || status >= 500;
+let dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Solo para tests. */
+export const __setDormir = (fn) => {
+  dormir = fn;
+};
+
+/**
+ * Manda un texto a un cliente. Devuelve los message_id de Meta, uno por parte.
+ * En modo prueba no llama a Meta y devuelve ids "prueba-…".
+ * Lanza si Meta rechaza o no responde después de los reintentos.
+ */
+export const enviarTexto = async ({ clienteId, texto, fetchImpl = globalThis.fetch, forzarPrueba = false }) => {
+  const partes = dividirMensaje(texto);
+  if (!clienteId || !partes.length) return [];
+
+  if (forzarPrueba || modoPrueba()) {
+    logger.info("Instagram (modo prueba): no se envía a Meta", { clienteId, partes: partes.length });
+    return partes.map(() => `prueba-${crypto.randomUUID()}`);
+  }
+
+  const token = env("INSTAGRAM_ACCESS_TOKEN");
+  if (!token) throw new Error("INSTAGRAM_ACCESS_TOKEN no está configurado");
+  const url = `https://graph.instagram.com/${env("INSTAGRAM_API_VERSION") || API_VERSION_DEFAULT}/me/messages`;
+
+  const ids = [];
+  for (const parte of partes) {
+    let intento = 0;
+    for (;;) {
+      let res;
+      try {
+        res = await fetchImpl(url, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ recipient: { id: clienteId }, message: { text: parte } }),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch (err) {
+        if (intento < MAX_REINTENTOS) {
+          await dormir(500 * 2 ** intento++);
+          continue;
+        }
+        throw new Error(`Instagram: no se pudo conectar (${err.message})`);
+      }
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.message_id) {
+        ids.push(String(data.message_id));
+        break;
+      }
+      if (esTransitorio(res.status) && intento < MAX_REINTENTOS) {
+        const ra = Number(res.headers?.get?.("retry-after"));
+        await dormir(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 10000) : 500 * 2 ** intento);
+        intento++;
+        continue;
+      }
+      // No se loguea el token ni el texto: solo el error de Meta.
+      const detalle = data?.error ? `${data.error.code ?? ""} ${data.error.message ?? ""}`.trim() : `HTTP ${res.status}`;
+      throw new Error(`Instagram rechazó el mensaje: ${detalle}`);
+    }
+  }
+  return ids;
+};

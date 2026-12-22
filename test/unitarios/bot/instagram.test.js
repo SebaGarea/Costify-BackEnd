@@ -1,0 +1,197 @@
+import { expect } from "chai";
+import crypto from "node:crypto";
+import {
+  verificarSuscripcion,
+  verificarFirma,
+  parsearWebhook,
+  dividirMensaje,
+  enviarTexto,
+  __setDormir,
+  LIMITE_BYTES_MENSAJE,
+} from "../../../src/services/instagram.service.js";
+
+const ENV = ["META_APP_SECRET", "META_VERIFY_TOKEN", "INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_MODO_PRUEBA", "INSTAGRAM_API_VERSION"];
+const respuesta = (status, body, headers = {}) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+  headers: { get: (k) => headers[k.toLowerCase()] ?? null },
+});
+
+describe("instagram.service (canal Instagram del bot)", () => {
+  const guardado = {};
+  beforeEach(() => {
+    ENV.forEach((k) => {
+      guardado[k] = process.env[k];
+      delete process.env[k];
+    });
+    __setDormir(async () => {});
+  });
+  afterEach(() => {
+    ENV.forEach((k) => (guardado[k] === undefined ? delete process.env[k] : (process.env[k] = guardado[k])));
+  });
+
+  describe("verificarSuscripcion", () => {
+    it("devuelve el challenge si el token coincide", () => {
+      process.env.META_VERIFY_TOKEN = "secreto-verify";
+      expect(verificarSuscripcion({ mode: "subscribe", token: "secreto-verify", challenge: "123" })).to.equal("123");
+    });
+    it("rechaza token distinto, modo distinto o sin token configurado", () => {
+      process.env.META_VERIFY_TOKEN = "secreto-verify";
+      expect(verificarSuscripcion({ mode: "subscribe", token: "otro", challenge: "1" })).to.equal(null);
+      expect(verificarSuscripcion({ mode: "unsubscribe", token: "secreto-verify", challenge: "1" })).to.equal(null);
+      delete process.env.META_VERIFY_TOKEN;
+      expect(verificarSuscripcion({ mode: "subscribe", token: "", challenge: "1" })).to.equal(null);
+    });
+  });
+
+  describe("verificarFirma", () => {
+    const body = Buffer.from(JSON.stringify({ object: "instagram" }));
+    const firma = (secret) => "sha256=" + crypto.createHmac("sha256", secret).update(body).digest("hex");
+
+    it("acepta la firma correcta", () => {
+      expect(verificarFirma(body, firma("app-secret"), "app-secret")).to.equal(true);
+    });
+    it("rechaza firma de otro secreto, sin prefijo, sin cuerpo o sin secreto", () => {
+      expect(verificarFirma(body, firma("otro"), "app-secret")).to.equal(false);
+      expect(verificarFirma(body, firma("app-secret").slice(7), "app-secret")).to.equal(false);
+      expect(verificarFirma(undefined, firma("app-secret"), "app-secret")).to.equal(false);
+      expect(verificarFirma(body, firma("app-secret"), "")).to.equal(false);
+    });
+  });
+
+  describe("parsearWebhook", () => {
+    const wh = (messaging) => ({ object: "instagram", entry: [{ id: "IGBIZ", time: 1, messaging }] });
+
+    it("mensaje de texto del cliente", () => {
+      const [ev] = parsearWebhook(
+        wh([{ sender: { id: "C1" }, recipient: { id: "IGBIZ" }, timestamp: 1700000000000, message: { mid: "m1", text: "Hola" } }])
+      );
+      expect(ev).to.include({ tipo: "entrante", clienteId: "C1", metaMessageId: "m1", texto: "Hola", tipoMensaje: "texto" });
+      expect(ev.fecha.getTime()).to.equal(1700000000000);
+    });
+
+    it("eco (lo mandó la cuenta): el cliente es el recipient", () => {
+      const [ev] = parsearWebhook(
+        wh([{ sender: { id: "IGBIZ" }, recipient: { id: "C1" }, message: { mid: "m2", text: "Te respondo yo", is_echo: true } }])
+      );
+      expect(ev).to.include({ tipo: "eco", clienteId: "C1", metaMessageId: "m2" });
+    });
+
+    it("adjuntos: imagen, audio y desconocido", () => {
+      const evs = parsearWebhook(
+        wh([
+          { sender: { id: "C1" }, message: { mid: "a", attachments: [{ type: "image", payload: { url: "https://x/img.jpg" } }] } },
+          { sender: { id: "C1" }, message: { mid: "b", attachments: [{ type: "audio", payload: { url: "https://x/a.mp4" } }] } },
+          { sender: { id: "C1" }, message: { mid: "c", attachments: [{ type: "share", payload: {} }] } },
+        ])
+      );
+      expect(evs.map((e) => e.tipoMensaje)).to.deep.equal(["imagen", "audio", "otro"]);
+      expect(evs[0].mediaUrl).to.equal("https://x/img.jpg");
+    });
+
+    it("ignora leídos, reacciones, borrados, otros objetos y textos vacíos", () => {
+      expect(
+        parsearWebhook(
+          wh([
+            { sender: { id: "C1" }, read: { mid: "m1" } },
+            { sender: { id: "C1" }, reaction: { mid: "m1", action: "react" } },
+            { sender: { id: "C1" }, message: { mid: "m3", is_deleted: true } },
+            { sender: { id: "C1" }, message: { mid: "m4", text: "   " } },
+          ])
+        )
+      ).to.deep.equal([]);
+      expect(parsearWebhook({ object: "page", entry: [] })).to.deep.equal([]);
+      expect(parsearWebhook(null)).to.deep.equal([]);
+    });
+  });
+
+  describe("dividirMensaje", () => {
+    it("un texto corto queda en una parte", () => {
+      expect(dividirMensaje("  Hola  ")).to.deep.equal(["Hola"]);
+      expect(dividirMensaje("")).to.deep.equal([]);
+    });
+    it("corta en partes de hasta 1000 bytes, por palabras y contando tildes", () => {
+      const texto = Array.from({ length: 400 }, (_, i) => `mesañ${i}`).join(" ");
+      const partes = dividirMensaje(texto);
+      expect(partes.length).to.be.greaterThan(1);
+      partes.forEach((p) => expect(Buffer.byteLength(p, "utf8")).to.be.at.most(LIMITE_BYTES_MENSAJE));
+      expect(partes.join(" ")).to.equal(texto);
+    });
+    it("corta una palabra larguísima sin espacios", () => {
+      const partes = dividirMensaje("á".repeat(700));
+      partes.forEach((p) => expect(Buffer.byteLength(p, "utf8")).to.be.at.most(LIMITE_BYTES_MENSAJE));
+      expect(partes.join("")).to.equal("á".repeat(700));
+    });
+  });
+
+  describe("enviarTexto", () => {
+    it("modo prueba: no llama a Meta", async () => {
+      process.env.INSTAGRAM_MODO_PRUEBA = "true";
+      let llamadas = 0;
+      const ids = await enviarTexto({ clienteId: "C1", texto: "Hola", fetchImpl: async () => llamadas++ });
+      expect(llamadas).to.equal(0);
+      expect(ids).to.have.length(1);
+      expect(ids[0]).to.match(/^prueba-/);
+    });
+
+    it("forzarPrueba también evita la llamada aunque haya token", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "tok";
+      let llamadas = 0;
+      await enviarTexto({ clienteId: "C1", texto: "Hola", forzarPrueba: true, fetchImpl: async () => llamadas++ });
+      expect(llamadas).to.equal(0);
+    });
+
+    it("manda a /me/messages con el token y devuelve el message_id", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "tok";
+      const pedidos = [];
+      const ids = await enviarTexto({
+        clienteId: "C1",
+        texto: "Hola",
+        fetchImpl: async (url, opts) => {
+          pedidos.push({ url, opts });
+          return respuesta(200, { recipient_id: "C1", message_id: "mid-1" });
+        },
+      });
+      expect(ids).to.deep.equal(["mid-1"]);
+      expect(pedidos[0].url).to.equal("https://graph.instagram.com/v26.0/me/messages");
+      expect(pedidos[0].opts.headers.Authorization).to.equal("Bearer tok");
+      expect(JSON.parse(pedidos[0].opts.body)).to.deep.equal({ recipient: { id: "C1" }, message: { text: "Hola" } });
+    });
+
+    it("reintenta ante 429 y 500", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "tok";
+      const cola = [respuesta(429, {}), respuesta(500, {}), respuesta(200, { message_id: "ok" })];
+      const ids = await enviarTexto({ clienteId: "C1", texto: "Hola", fetchImpl: async () => cola.shift() });
+      expect(ids).to.deep.equal(["ok"]);
+    });
+
+    it("lanza ante un error que no es transitorio, sin reintentar", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "tok";
+      let llamadas = 0;
+      try {
+        await enviarTexto({
+          clienteId: "C1",
+          texto: "Hola",
+          fetchImpl: async () => {
+            llamadas++;
+            return respuesta(400, { error: { code: 10, message: "Fuera de la ventana" } });
+          },
+        });
+        expect.fail("debía lanzar");
+      } catch (err) {
+        expect(err.message).to.include("Fuera de la ventana");
+        expect(llamadas).to.equal(1);
+      }
+    });
+
+    it("lanza si no hay token", async () => {
+      try {
+        await enviarTexto({ clienteId: "C1", texto: "Hola", fetchImpl: async () => respuesta(200, {}) });
+        expect.fail("debía lanzar");
+      } catch (err) {
+        expect(err.message).to.include("INSTAGRAM_ACCESS_TOKEN");
+      }
+    });
+  });
+});
