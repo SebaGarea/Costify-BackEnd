@@ -2,12 +2,11 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import {
   crearHerramientasPublicas,
-  armarFiltroBusqueda,
-  patronPalabra,
-  escaparRegex,
   singular,
+  urlFotoValida,
   DECLARACIONES_PUBLICAS,
   MAX_RESULTADOS_BUSQUEDA,
+  MAX_FOTOS_POR_RESPUESTA,
 } from '../../../src/services/herramientasPublicas.service.js';
 import { CAMPOS_PRODUCTO_PUBLICO } from '../../../src/dtos/productoPublico.dto.js';
 import { toolDeclarations } from '../../../src/services/herramientas.service.js';
@@ -38,13 +37,17 @@ const INFO_VACIA = { infoPublica: { envios: '', formasPago: '', sena: '', retiro
 describe('herramientasPublicas.service (bot de ventas)', () => {
   let dao;
   beforeEach(() => {
-    dao = { buscarPublicos: sinon.stub().resolves([]), getPublicoById: sinon.stub().resolves(null) };
+    dao = {
+      buscarPublicos: sinon.stub().resolves([]),
+      getPublicoById: sinon.stub().resolves(null),
+      listarParaBusqueda: sinon.stub().resolves([]),
+    };
   });
 
   describe('declaraciones', () => {
-    it('son exactamente las 4 públicas y ninguna interna', () => {
+    it('son exactamente las 5 públicas y ninguna interna', () => {
       const nombres = DECLARACIONES_PUBLICAS.map((t) => t.name);
-      expect(nombres).to.deep.equal(['buscarProductos', 'verProducto', 'infoNegocio', 'derivarAHumano']);
+      expect(nombres).to.deep.equal(['buscarProductos', 'enviarFotoProducto', 'verProducto', 'infoNegocio', 'derivarAHumano']);
       const internas = toolDeclarations.map((t) => t.name);
       expect(nombres.filter((n) => internas.includes(n))).to.deep.equal([]);
       for (const t of DECLARACIONES_PUBLICAS) {
@@ -55,31 +58,6 @@ describe('herramientasPublicas.service (bot de ventas)', () => {
   });
 
   describe('búsqueda', () => {
-    it('escapa los caracteres especiales de regex', () => {
-      expect(escaparRegex('a.*(b)')).to.equal('a\\.\\*\\(b\\)');
-      const re = new RegExp(patronPalabra('.*'), 'i');
-      expect(re.test('cualquier cosa')).to.equal(false);
-      expect(re.test('.*')).to.equal(true);
-    });
-
-    it('ignora tildes y mayúsculas', () => {
-      const re = new RegExp(patronPalabra('paraíso'), 'i');
-      for (const t of ['paraiso', 'Paraíso', 'PARAISO', 'PARAÍSO']) expect(re.test(t), t).to.equal(true);
-      expect(new RegExp(patronPalabra('Pino'), 'i').test('piño')).to.equal(true); // ñ ~ n
-    });
-
-    it('cada palabra tiene que estar en algún campo; descarta palabras vacías y limita a 5', () => {
-      const filtro = armarFiltroBusqueda('¿Cuánto sale la mesa ratona de roble, con patas negras grandes y largas?');
-      // quedan: mesa ratona roble pata negra (grandes y largas pasan el límite)
-      expect(filtro.$and).to.have.length(5);
-      const palabras = filtro.$and.map((c) => c.$or[0].nombre.source);
-      expect(palabras).to.deep.equal(['m[eéèëEÉÈË]s[aáàäAÁÀÄ]', 'r[aáàäAÁÀÄ]t[oóòöOÓÒÖ][nñNÑ][aáàäAÁÀÄ]', 'r[oóòöOÓÒÖ]bl[eéèëEÉÈË]', 'p[aáàäAÁÀÄ]t[aáàäAÁÀÄ]', '[nñNÑ][eéèëEÉÈË]gr[aáàäAÁÀÄ]']);
-      expect(filtro.$and[0].$or.map((o) => Object.keys(o)[0])).to.deep.equal(['nombre', 'modelo', 'variante', 'catalogo']);
-      expect(armarFiltroBusqueda('  ')).to.equal(null);
-      expect(armarFiltroBusqueda(undefined)).to.equal(null);
-      expect(armarFiltroBusqueda('¿cuánto sale?')).to.equal(null);
-    });
-
     it('pasa los plurales a singular', () => {
       expect(['sillas', 'sillones', 'bancos', 'mesas', 'rieles', 'pino', 'tres'].map(singular)).to.deep.equal([
         'silla', 'sillon', 'banco', 'mesa', 'riel', 'pino', 'tres',
@@ -87,26 +65,139 @@ describe('herramientasPublicas.service (bot de ventas)', () => {
     });
   });
 
+  const KIRI = (id, variante, extra = {}) => producto({ _id: id, nombre: 'Mesa Kiri-Khan', modelo: 'kiri-khan', variante, catalogo: 'mesas', ...extra });
+  const ID_K1 = '64b0000000000000000000a1';
+  const ID_K2 = '64b0000000000000000000a2';
+  const ID_K3 = '64b0000000000000000000a3';
+  const ID_R = '64b0000000000000000000b1';
+  const livianos = [
+    { _id: ID_K1, nombre: 'Mesa Kiri-Khan', modelo: 'kiri-khan', variante: 'mix maderas duras', catalogo: 'mesas' },
+    { _id: ID_K2, nombre: 'Mesa Kiri-Khan', modelo: 'kiri-khan', variante: 'paraiso', catalogo: 'mesas' },
+    { _id: ID_K3, nombre: 'Mesa Kiri-Khan', modelo: 'kiri-khan', variante: 'pino', catalogo: 'mesas' },
+    { _id: ID_R, nombre: 'Mesa ratona industrial', modelo: 'ratona-industrial', variante: '', catalogo: 'muebles' },
+  ];
+
   describe('buscarProductos', () => {
     it('devuelve productos con el DTO público, sin costos', async () => {
+      dao.listarParaBusqueda.resolves([{ _id: ID, nombre: 'Mesa ratona', modelo: 'ratona', variante: 'paraiso', catalogo: 'mesas' }]);
       dao.buscarPublicos.resolves([producto()]);
       const { executeTool } = crearHerramientasPublicas({ dao });
 
       const r = await executeTool('buscarProductos', { texto: 'mesa ratona' });
 
       expect(r.cantidad).to.equal(1);
+      expect(r).to.not.have.property('parcial');
       expect(r.productos[0]).to.have.all.keys(...CAMPOS_PRODUCTO_PUBLICO);
       expect(r.productos[0]).to.include({ nombre: 'Mesa ratona', precio: 100000, hayStock: true });
       expect(JSON.stringify(r)).to.not.match(/costo|ganancia|70000|30000/);
       const [filtro, limite] = dao.buscarPublicos.firstCall.args;
-      expect(filtro.$and).to.have.length(2);
+      expect(filtro).to.deep.equal({ _id: { $in: [ID] } });
       expect(limite).to.equal(MAX_RESULTADOS_BUSQUEDA);
     });
 
     it('sin texto útil no consulta la base', async () => {
       const { executeTool } = crearHerramientasPublicas({ dao });
       expect(await executeTool('buscarProductos', { texto: ' ' })).to.have.property('error');
+      expect(await executeTool('buscarProductos', { texto: '¿cuánto sale?' })).to.have.property('error');
+      expect(dao.listarParaBusqueda.called).to.equal(false);
       expect(dao.buscarPublicos.called).to.equal(false);
+    });
+
+    it('sin coincidencias no trae productos de la base', async () => {
+      dao.listarParaBusqueda.resolves(livianos);
+      const { executeTool } = crearHerramientasPublicas({ dao });
+      expect(await executeTool('buscarProductos', { texto: 'zzzzzz' })).to.deep.equal({ cantidad: 0, productos: [] });
+      expect(dao.buscarPublicos.called).to.equal(false);
+    });
+
+    for (const consulta of ['kirikan', 'kiri khan', 'Kiri-Khan', 'KIRIKHAN', 'Valor de la mesa kirikan?']) {
+      it(`"${consulta}" encuentra todas las Kiri-Khan con su precio`, async () => {
+        dao.listarParaBusqueda.resolves(livianos);
+        dao.buscarPublicos.resolves([KIRI(ID_K3, 'pino', { precio: 300000 }), KIRI(ID_K1, 'mix maderas duras', { precio: 450000 }), KIRI(ID_K2, 'paraiso', { precio: 400000 })]);
+        const { executeTool } = crearHerramientasPublicas({ dao });
+
+        const r = await executeTool('buscarProductos', { texto: consulta });
+
+        expect(dao.buscarPublicos.firstCall.args[0]._id.$in).to.have.members([ID_K1, ID_K2, ID_K3]);
+        expect(r.cantidad).to.equal(3);
+        expect(r.productos.map((p) => p.precio)).to.have.members([450000, 400000, 300000]);
+      });
+    }
+
+    it('"mesa kirikan maderas duras" va directo a la variante mix maderas duras', async () => {
+      dao.listarParaBusqueda.resolves(livianos);
+      dao.buscarPublicos.resolves([KIRI(ID_K1, 'mix maderas duras', { precio: 450000 })]);
+      const { executeTool } = crearHerramientasPublicas({ dao });
+
+      const r = await executeTool('buscarProductos', { texto: 'mesa kirikan maderas duras' });
+
+      expect(dao.buscarPublicos.firstCall.args[0]).to.deep.equal({ _id: { $in: [ID_K1] } });
+      expect(r).to.not.have.property('parcial');
+      expect(r.productos[0]).to.include({ variante: 'mix maderas duras', precio: 450000 });
+    });
+
+    it('variante que no existe: devuelve todas las Kiri-Khan como parcial para que el cliente elija', async () => {
+      dao.listarParaBusqueda.resolves(livianos);
+      dao.buscarPublicos.resolves([KIRI(ID_K1, 'mix maderas duras'), KIRI(ID_K2, 'paraiso'), KIRI(ID_K3, 'pino')]);
+      const { executeTool } = crearHerramientasPublicas({ dao });
+
+      const r = await executeTool('buscarProductos', { texto: 'mesa kirikan roble' });
+
+      expect(dao.buscarPublicos.firstCall.args[0]._id.$in).to.have.members([ID_K1, ID_K2, ID_K3]);
+      expect(dao.buscarPublicos.firstCall.args[0]._id.$in).to.not.include(ID_R);
+      expect(r).to.include({ parcial: true, cantidad: 3 });
+      expect(r.noEncontrado).to.deep.equal(['roble']);
+      expect(r.indicacion).to.be.a('string').and.not.empty;
+    });
+
+    it('conserva el orden de relevancia aunque la base devuelva por nombre', async () => {
+      dao.listarParaBusqueda.resolves(livianos);
+      // La base los devuelve en otro orden: primero la que mejor coincide (maderas duras), después el resto de la familia.
+      dao.buscarPublicos.resolves([KIRI(ID_K3, 'pino'), KIRI(ID_K2, 'paraiso'), KIRI(ID_K1, 'mix maderas duras')]);
+      const { executeTool } = crearHerramientasPublicas({ dao });
+      const r = await executeTool('buscarProductos', { texto: 'kirikan roble duras' });
+      expect(r.productos[0].id).to.equal(ID_K1);
+      expect(r.productos.map((p) => p.id)).to.have.members([ID_K1, ID_K2, ID_K3]);
+    });
+  });
+
+  describe('enviarFotoProducto', () => {
+    const FOTO = 'https://res.cloudinary.com/demo/image/upload/v1/kiri.jpg';
+
+    it('encola la foto del producto y no la repite', async () => {
+      dao.getPublicoById.resolves(producto({ imagenes: [FOTO, 'https://x.test/otra.jpg'] }));
+      const h = crearHerramientasPublicas({ dao });
+
+      expect(await h.executeTool('enviarFotoProducto', { id: ID })).to.include({ enviada: true });
+      expect(await h.executeTool('enviarFotoProducto', { id: ID })).to.include({ enviada: true });
+
+      expect(h.fotos()).to.deep.equal([FOTO]);
+    });
+
+    it('sin foto, con foto no https o con id inválido: no manda nada', async () => {
+      const h = crearHerramientasPublicas({ dao });
+      dao.getPublicoById.resolves(producto({ imagenes: [] }));
+      expect(await h.executeTool('enviarFotoProducto', { id: ID })).to.include({ enviada: false, motivo: 'sin_foto' });
+      dao.getPublicoById.resolves(producto({ imagenes: ['http://inseguro.test/a.jpg'] }));
+      expect(await h.executeTool('enviarFotoProducto', { id: ID })).to.include({ enviada: false, motivo: 'sin_foto' });
+      expect(await h.executeTool('enviarFotoProducto', { id: 'nope' })).to.include({ enviada: false, motivo: 'producto_no_encontrado' });
+      dao.getPublicoById.resolves(null);
+      expect(await h.executeTool('enviarFotoProducto', { id: ID })).to.include({ enviada: false, motivo: 'producto_no_encontrado' });
+      expect(h.fotos()).to.deep.equal([]);
+    });
+
+    it(`manda como mucho ${MAX_FOTOS_POR_RESPUESTA} fotos por respuesta`, async () => {
+      const h = crearHerramientasPublicas({ dao });
+      for (let i = 0; i < MAX_FOTOS_POR_RESPUESTA + 2; i++) {
+        dao.getPublicoById.resolves(producto({ imagenes: [`https://x.test/${i}.jpg`] }));
+        await h.executeTool('enviarFotoProducto', { id: ID });
+      }
+      expect(h.fotos()).to.have.length(MAX_FOTOS_POR_RESPUESTA);
+    });
+
+    it('urlFotoValida solo acepta https', () => {
+      expect(urlFotoValida('https://a.test/x.jpg')).to.equal(true);
+      for (const u of ['http://a.test/x.jpg', 'javascript:alert(1)', '', null, undefined, 'https://a b']) expect(urlFotoValida(u), String(u)).to.equal(false);
     });
   });
 

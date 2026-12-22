@@ -60,6 +60,14 @@ export class ProductoDAOMongo {
       .lean();
   }
 
+  // Lista liviana (sin planilla de costos) de todo lo visible en el bot, para la búsqueda tolerante.
+  static async listarParaBusqueda(limite = 1000) {
+    return await ProductoModel.find(FILTRO_PUBLICO)
+      .select('nombre modelo variante catalogo variantes.nombre')
+      .limit(limite)
+      .lean();
+  }
+
   static async getPublicoById(id) {
     return await ProductoModel.findOne({ _id: id, ...FILTRO_PUBLICO })
       .populate('planillaCosto')

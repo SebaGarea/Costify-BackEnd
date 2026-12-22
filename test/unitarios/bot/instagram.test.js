@@ -6,6 +6,8 @@ import {
   parsearWebhook,
   dividirMensaje,
   enviarTexto,
+  enviarImagen,
+  urlImagenParaMeta,
   __setDormir,
   urlEnvio,
   LIMITE_BYTES_MENSAJE,
@@ -123,6 +125,80 @@ describe("instagram.service (canal Instagram del bot)", () => {
       const partes = dividirMensaje("á".repeat(700));
       partes.forEach((p) => expect(Buffer.byteLength(p, "utf8")).to.be.at.most(LIMITE_BYTES_MENSAJE));
       expect(partes.join("")).to.equal("á".repeat(700));
+    });
+  });
+
+  describe("enviarImagen", () => {
+    const FOTO = "https://res.cloudinary.com/demo/image/upload/v1/kiri.png";
+
+    it("manda un attachment de imagen y devuelve el message_id", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "suat";
+      process.env.INSTAGRAM_ACCOUNT_ID = "17841400000000000";
+      const pedidos = [];
+      const id = await enviarImagen({
+        clienteId: "C1",
+        url: "https://cdn.test/foto.jpg",
+        fetchImpl: async (url, opts) => {
+          pedidos.push({ url, opts });
+          return respuesta(200, { recipient_id: "C1", message_id: "mid-img" });
+        },
+      });
+      expect(id).to.equal("mid-img");
+      expect(pedidos[0].url).to.equal("https://graph.facebook.com/v26.0/17841400000000000/messages");
+      expect(pedidos[0].opts.headers.Authorization).to.equal("Bearer suat");
+      expect(JSON.parse(pedidos[0].opts.body)).to.deep.equal({
+        recipient: { id: "C1" },
+        message: { attachment: { type: "image", payload: { url: "https://cdn.test/foto.jpg" } } },
+      });
+    });
+
+    it("las fotos de Cloudinary se piden en JPG de hasta 1080 px", () => {
+      expect(urlImagenParaMeta(FOTO)).to.equal("https://res.cloudinary.com/demo/image/upload/f_jpg,q_auto,w_1080/v1/kiri.png");
+      expect(urlImagenParaMeta(urlImagenParaMeta(FOTO))).to.equal(urlImagenParaMeta(FOTO)); // no se duplica
+      expect(urlImagenParaMeta("https://cdn.test/foto.jpg")).to.equal("https://cdn.test/foto.jpg");
+    });
+
+    it("modo prueba y forzarPrueba no llaman a Meta", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "tok";
+      let llamadas = 0;
+      const fetchImpl = async () => llamadas++;
+      expect(await enviarImagen({ clienteId: "C1", url: FOTO, forzarPrueba: true, fetchImpl })).to.match(/^prueba-/);
+      process.env.INSTAGRAM_MODO_PRUEBA = "true";
+      expect(await enviarImagen({ clienteId: "C1", url: FOTO, fetchImpl })).to.match(/^prueba-/);
+      expect(llamadas).to.equal(0);
+    });
+
+    it("solo acepta URLs https", async () => {
+      for (const url of ["http://x.test/a.jpg", "", "javascript:alert(1)", null]) {
+        let error;
+        try {
+          await enviarImagen({ clienteId: "C1", url, fetchImpl: async () => respuesta(200, { message_id: "x" }) });
+        } catch (e) {
+          error = e;
+        }
+        expect(error?.message, String(url)).to.match(/https/);
+      }
+    });
+
+    it("reintenta errores transitorios y falla si Meta la rechaza, sin mostrar el token", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "token-secreto";
+      let intentos = 0;
+      const id = await enviarImagen({
+        clienteId: "C1",
+        url: FOTO,
+        fetchImpl: async () => (++intentos < 2 ? respuesta(503, {}) : respuesta(200, { message_id: "mid-ok" })),
+      });
+      expect(id).to.equal("mid-ok");
+      expect(intentos).to.equal(2);
+
+      let error;
+      try {
+        await enviarImagen({ clienteId: "C1", url: FOTO, fetchImpl: async () => respuesta(400, { error: { code: 100, message: "URL de imagen inválida" } }) });
+      } catch (e) {
+        error = e;
+      }
+      expect(error.message).to.include("100 URL de imagen inválida");
+      expect(error.message).to.not.include("token-secreto");
     });
   });
 

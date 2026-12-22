@@ -5,6 +5,7 @@ import { attachPrecioActual } from "./producto.service.js";
 import { ProductoPublicoDTO } from "../dtos/productoPublico.dto.js";
 import { SECCIONES_INFO_PUBLICA } from "../dao/models/ConfiguracionSchema.js";
 import { MOTIVOS_DERIVACION_IA } from "../dao/models/ConversacionSchema.js";
+import { buscarEnCatalogo, palabrasDeBusqueda, singular as singularBusqueda } from "../utils/busquedaCatalogo.js";
 import logger from "../config/logger.js";
 
 // Herramientas del bot de ventas (asistente PÚBLICO). Todas de solo lectura sobre Costify:
@@ -12,65 +13,16 @@ import logger from "../config/logger.js";
 // a quien llama (onDerivar), que en A5/A7 cambia el estado de la conversación y notifica.
 // Separadas a propósito de herramientas.service.js (asistente interno).
 
-export const MAX_RESULTADOS_BUSQUEDA = 8;
-const MAX_LARGO_BUSQUEDA = 100;
-const MAX_PALABRAS_BUSQUEDA = 5;
+export const MAX_RESULTADOS_BUSQUEDA = 12;
+export const MAX_FOTOS_POR_RESPUESTA = 3;
 const MAX_LARGO_RESUMEN = 1000;
 
 export const TEMAS_INFO = [...SECCIONES_INFO_PUBLICA, "faq", "todo"];
 export const MOTIVOS_DERIVACION = MOTIVOS_DERIVACION_IA;
 
-// --- Búsqueda: regex escapado e insensible a tildes, cada palabra tiene que aparecer en algún campo ---
+// --- Búsqueda: tolerante a tildes, guiones, la h y pequeñas diferencias de letras (src/utils/busquedaCatalogo.js) ---
 
-const CAMPOS_BUSQUEDA = ["nombre", "modelo", "variante", "catalogo"];
-// Mayúsculas explícitas: no depender de cómo el motor de regex de Mongo pliega las tildes.
-const VOCALES = {
-  a: "aáàäAÁÀÄ",
-  e: "eéèëEÉÈË",
-  i: "iíìïIÍÌÏ",
-  o: "oóòöOÓÒÖ",
-  u: "uúùüUÚÙÜ",
-  n: "nñNÑ",
-};
-
-export const escaparRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-const sinTildes = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
-
-export const patronPalabra = (palabra) =>
-  [...sinTildes(palabra.toLowerCase())]
-    .map((c) => (VOCALES[c] ? `[${VOCALES[c]}]` : escaparRegex(c)))
-    .join("");
-
-// Palabras que no ayudan a buscar ("mesa DE roble"): si se exigieran, dejarían afuera productos válidos.
-const PALABRAS_VACIAS = new Set([
-  "de", "del", "la", "las", "el", "los", "un", "una", "unos", "unas", "con", "sin", "para", "por",
-  "en", "al", "que", "y", "o", "me", "te", "tenes", "tienen", "hay", "precio", "cuanto", "sale",
-]);
-
-// Plural → singular simple, para que "sillas" encuentre "Silla" y "sillones" encuentre "Sillón".
-export const singular = (palabra) => {
-  if (palabra.length <= 4 || !palabra.endsWith("s")) return palabra;
-  if (palabra.endsWith("es") && !"aeiou".includes(palabra.at(-3))) return palabra.slice(0, -2);
-  return palabra.slice(0, -1);
-};
-
-export const armarFiltroBusqueda = (texto) => {
-  const palabras = String(texto ?? "")
-    .slice(0, MAX_LARGO_BUSQUEDA)
-    .split(/[\s,;.¿?¡!]+/)
-    .map((p) => sinTildes(p.trim().toLowerCase()))
-    .filter((p) => p.length >= 2 && !PALABRAS_VACIAS.has(p))
-    .map(singular)
-    .slice(0, MAX_PALABRAS_BUSQUEDA);
-  if (!palabras.length) return null;
-  return {
-    $and: palabras.map((p) => {
-      const regex = new RegExp(patronPalabra(p), "i");
-      return { $or: CAMPOS_BUSQUEDA.map((campo) => ({ [campo]: regex })) };
-    }),
-  };
-};
+export const singular = singularBusqueda;
 
 // --- Declaraciones (formato Anthropic) ---
 
@@ -78,13 +30,23 @@ export const DECLARACIONES_PUBLICAS = [
   {
     name: "buscarProductos",
     description:
-      "Busca productos del catálogo por nombre, modelo, madera/variante o categoría. Devuelve hasta 8 con precio actual, disponibilidad y foto. Usala antes de dar cualquier precio o plazo.",
+      "Busca productos del catálogo por nombre, modelo, madera/variante o categoría. Tolera diferencias de escritura (kirikan = Kiri-Khan). Devuelve hasta 12 con precio actual y disponibilidad. Si el resultado trae parcial: true, no se encontró la variante exacta: mostrale al cliente todas las opciones con su precio para que elija. Usala antes de dar cualquier precio o plazo.",
     input_schema: {
       type: "object",
       properties: {
         texto: { type: "string", description: "Lo que busca el cliente, por ejemplo: \"mesa ratona\", \"banco paraiso\", \"sillas\"." },
       },
       required: ["texto"],
+    },
+  },
+  {
+    name: "enviarFotoProducto",
+    description:
+      "Manda al cliente, junto con tu respuesta, la foto cargada de un producto (por el id que devolvió buscarProductos o verProducto). Usala cuando el cliente pregunta por un producto concreto o pide verlo. Si no tiene foto, no se manda nada. No pegues links de fotos en el texto.",
+    input_schema: {
+      type: "object",
+      properties: { id: { type: "string", description: "id del producto" } },
+      required: ["id"],
     },
   },
   {
@@ -133,6 +95,9 @@ export const DECLARACIONES_PUBLICAS = [
 
 // --- Implementación ---
 
+/** Solo URLs https: Meta descarga la imagen desde internet. */
+export const urlFotoValida = (url) => typeof url === "string" && /^https:\/\/\S+$/i.test(url) && url.length <= 2000;
+
 const aPublico = async (producto) => ProductoPublicoDTO.from(await attachPrecioActual(producto));
 
 /**
@@ -141,7 +106,7 @@ const aPublico = async (producto) => ProductoPublicoDTO.from(await attachPrecioA
  * @param {object} [deps.dao] - DAO de productos (inyectable en tests)
  * @param {() => Promise<object>} [deps.getInfoPublica]
  * @param {(d:{motivo:string, resumen:string}) => Promise<void>|void} [deps.onDerivar]
- * @returns {{ tools: Array, executeTool: (name:string, args:object)=>Promise<any>, derivacion: () => (null|{motivo:string, resumen:string}) }}
+ * @returns {{ tools: Array, executeTool: (name:string, args:object)=>Promise<any>, derivacion: () => (null|{motivo:string, resumen:string}), fotos: () => string[] }}
  */
 export const crearHerramientasPublicas = ({
   dao = ProductoDAOMongo,
@@ -149,14 +114,38 @@ export const crearHerramientasPublicas = ({
   onDerivar,
 } = {}) => {
   let derivacion = null;
+  const fotos = [];
 
   const herramientas = {
     async buscarProductos({ texto } = {}) {
-      const filtro = armarFiltroBusqueda(texto);
-      if (!filtro) return { error: "Indicá qué producto buscar." };
-      const productos = await dao.buscarPublicos(filtro, MAX_RESULTADOS_BUSQUEDA);
+      if (!palabrasDeBusqueda(texto).length) return { error: "Indicá qué producto buscar." };
+      const encontrados = buscarEnCatalogo(texto, await dao.listarParaBusqueda(), { max: MAX_RESULTADOS_BUSQUEDA });
+      if (!encontrados.ids.length) return { cantidad: 0, productos: [] };
+      const productos = await dao.buscarPublicos({ _id: { $in: encontrados.ids } }, MAX_RESULTADOS_BUSQUEDA);
+      // La base los devuelve por nombre: se reordenan por qué tan bien coincidieron.
+      const orden = new Map(encontrados.ids.map((id, i) => [id, i]));
+      productos.sort((x, y) => orden.get(String(x._id)) - orden.get(String(y._id)));
       const resultados = await Promise.all(productos.map(aPublico));
-      return { cantidad: resultados.length, productos: resultados };
+      const respuesta = { cantidad: resultados.length, productos: resultados };
+      if (encontrados.parcial) {
+        respuesta.parcial = true;
+        respuesta.noEncontrado = encontrados.noEncontrado;
+        respuesta.indicacion =
+          "No hay una coincidencia exacta con todo lo que pidió el cliente. Mostrale estas opciones con su precio para que elija.";
+      }
+      return respuesta;
+    },
+
+    async enviarFotoProducto({ id } = {}) {
+      if (!mongoose.isValidObjectId(id)) return { enviada: false, motivo: "producto_no_encontrado" };
+      const producto = await dao.getPublicoById(id);
+      if (!producto) return { enviada: false, motivo: "producto_no_encontrado" };
+      const { foto } = await aPublico(producto);
+      if (!urlFotoValida(foto)) {
+        return { enviada: false, motivo: "sin_foto", indicacion: "Este producto no tiene foto cargada: respondé solo con texto." };
+      }
+      if (!fotos.includes(foto) && fotos.length < MAX_FOTOS_POR_RESPUESTA) fotos.push(foto);
+      return { enviada: true, indicacion: "La foto se manda junto con tu respuesta. No pegues el link." };
     },
 
     async verProducto({ id } = {}) {
@@ -207,5 +196,5 @@ export const crearHerramientasPublicas = ({
     return fn(args || {});
   };
 
-  return { tools: DECLARACIONES_PUBLICAS, executeTool, derivacion: () => derivacion };
+  return { tools: DECLARACIONES_PUBLICAS, executeTool, derivacion: () => derivacion, fotos: () => [...fotos] };
 };
