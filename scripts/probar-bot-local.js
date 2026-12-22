@@ -13,7 +13,6 @@
 import mongoose from "mongoose";
 import { crearCanalInstagram } from "../src/services/canalInstagram.service.js";
 import { crearBotVentas } from "../src/services/botVentas.service.js";
-import { conversacionesService } from "../src/services/conversaciones.service.js";
 import { configuracionService } from "../src/services/configuracion.service.js";
 
 const args = process.argv.slice(2);
