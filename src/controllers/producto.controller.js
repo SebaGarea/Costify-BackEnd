@@ -177,6 +177,19 @@ export const productoController = {
     }
   },
 
+  // Ajuste rápido de stock desde Ver detalle: + / − o fijar el número.
+  async ajustarStock(req, res, next) {
+    try {
+      const { varianteId, delta, valor } = req.body || {};
+      const producto = await productoService.ajustarStock(req.params.id, { varianteId: varianteId || null, delta, valor });
+      logger.info(`Stock ajustado, producto ${req.params.id}`, { varianteId: varianteId || null, delta, valor });
+      res.json(producto);
+    } catch (error) {
+      logger.warn('No se pudo ajustar el stock', { error: error.message });
+      next(error);
+    }
+  },
+
   async delete(req, res, next) {
     try {
       // 1. Buscar el producto antes de eliminarlo para obtener las imágenes

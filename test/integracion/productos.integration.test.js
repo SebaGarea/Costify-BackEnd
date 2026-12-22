@@ -352,4 +352,32 @@ describe("Integración - Productos API", () => {
     expect(res.status).to.equal(404);
     expect(res.body.mensaje).to.equal("Producto no encontrado");
   });
+
+  describe("PATCH /api/productos/:id/stock", () => {
+    const ID = "507f1f77bcf86cd799439030";
+    const VAR = "507f1f77bcf86cd799439031";
+
+    it("ajusta el stock y devuelve el producto", async () => {
+      const stub = sandbox.stub(productoService, "ajustarStock").resolves({ _id: ID, stock: 3 });
+      const res = await request(app).patch(`/api/productos/${ID}/stock`).send({ delta: 1, varianteId: VAR });
+      expect(res.status).to.equal(200);
+      expect(res.body.stock).to.equal(3);
+      expect(stub.firstCall.args).to.deep.equal([ID, { varianteId: VAR, delta: 1, valor: undefined }]);
+    });
+
+    it("400 si no viene delta ni valor, o vienen los dos", async () => {
+      const stub = sandbox.stub(productoService, "ajustarStock");
+      expect((await request(app).patch(`/api/productos/${ID}/stock`).send({})).status).to.equal(400);
+      expect((await request(app).patch(`/api/productos/${ID}/stock`).send({ delta: 1, valor: 2 })).status).to.equal(400);
+      expect((await request(app).patch(`/api/productos/${ID}/stock`).send({ valor: -1 })).status).to.equal(400);
+      expect(stub.called).to.equal(false);
+    });
+
+    it("pasa el error del servicio (por ejemplo, falta elegir la variante)", async () => {
+      sandbox.stub(productoService, "ajustarStock").rejects(Object.assign(new Error("Este producto tiene variantes: elegí cuál ajustar"), { status: 400 }));
+      const res = await request(app).patch(`/api/productos/${ID}/stock`).send({ delta: 1 });
+      expect(res.status).to.equal(400);
+      expect(res.body.mensaje).to.match(/variantes/);
+    });
+  });
 });

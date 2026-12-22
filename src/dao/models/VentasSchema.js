@@ -40,6 +40,10 @@ const VentasSchema = new Schema(
       ref: "PlantillaCosto", // Referencia al modelo PlantillaCosto
       required: false, // Puede ser opcional si no siempre hay plantilla asociada
     },
+    // Variante vendida (si el producto tiene variantes). varianteNombre queda
+    // guardado para mostrarlo aunque después se renombre o se borre la variante.
+    variante: { type: Schema.Types.ObjectId, default: null },
+    varianteNombre: { type: String, default: "" },
     cantidad: { type: Number, required: true },
     // Venta de un producto que ya estaba hecho: descuenta unidades del stock.
     // descuentaStock = la intención; stockDescontado = cuánto se descontó de verdad

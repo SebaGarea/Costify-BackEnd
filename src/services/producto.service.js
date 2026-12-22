@@ -1,5 +1,6 @@
 import { ProductoDAOMongo } from '../dao/index.js';
 import { computePlanillaPricing } from '../utils/pricing.js';
+import { leerVariantes, variantesParaCrear, combinarVariantes, guardarVariantes, ajustarStock } from './stock.service.js';
 
 const toPlain = (doc) => {
   if (!doc) return null;
@@ -73,7 +74,12 @@ export class ProductoService {
   }
 
   async createProducto(data) {
-    const producto = await this.guardarConPlantilla(data.planillaCosto, null, () => this.dao.create(data));
+    const datos = { ...data };
+    // Con variantes, el stock del producto es la suma de las variantes.
+    const variantes = leerVariantes(datos.variantes);
+    delete datos.variantes;
+    if (variantes?.length) Object.assign(datos, variantesParaCrear(variantes, datos.stock));
+    const producto = await this.guardarConPlantilla(datos.planillaCosto, null, () => this.dao.create(datos));
     return attachPrecioActual(producto);
   }
 
@@ -96,8 +102,29 @@ export class ProductoService {
     return Promise.all(productos.map(attachPrecioActual));
   }
 
+  // El stock no se cambia acá: se ajusta con ajustarStock (PATCH /productos/:id/stock).
+  // Así, guardar el formulario no pisa lo que una venta descontó mientras estaba abierto.
+  // Las variantes sí se editan acá (nombres, altas y bajas); las existentes conservan su stock.
   async updateProducto(id, data) {
-    const producto = await this.guardarConPlantilla(data.planillaCosto, id, () => this.dao.update(id, data));
+    const datos = { ...data };
+    delete datos.stock;
+    const variantes = leerVariantes(datos.variantes);
+    delete datos.variantes;
+    if (variantes !== undefined) {
+      // Validar antes de guardar nada (por ejemplo, quitar una variante que tiene stock).
+      const actual = await this.dao.getById(id);
+      if (actual) combinarVariantes(actual, variantes);
+    }
+    let producto = await this.guardarConPlantilla(datos.planillaCosto, id, () => this.dao.update(id, datos));
+    if (producto && variantes !== undefined) {
+      await guardarVariantes(id, variantes);
+      producto = await this.dao.getById(id);
+    }
+    return attachPrecioActual(producto);
+  }
+
+  async ajustarStock(id, cambio) {
+    const producto = await ajustarStock(id, cambio);
     return attachPrecioActual(producto);
   }
 

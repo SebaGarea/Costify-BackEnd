@@ -88,4 +88,20 @@ describe('VentasService', () => {
       expect(mockDAO.delete.calledOnceWith('v1')).to.be.true;
     });
   });
+
+  describe('variantes', () => {
+    it('crear con una variante que no es del producto da 400', async () => {
+      productoStub.callsFake(() => ({ populate: sinon.stub().resolves({ _id: 'p1', precio: 100, variantes: [{ _id: 'a', nombre: 'Negra' }] }) }));
+      const err = await service.createVenta({ productoId: 'p1', cantidad: 1, cliente: 'c', varianteId: 'otra' }).catch((e) => e);
+      expect(err.status).to.equal(400);
+    });
+
+    it('crear con variante guarda el id y el nombre', async () => {
+      productoStub.callsFake(() => ({ populate: sinon.stub().resolves({ precio: 100, variantes: [{ _id: 'a', nombre: 'Negra' }] }) }));
+      mockDAO.create.callsFake(async (d) => d);
+      const venta = await service.createVenta({ productoId: 'p1', cantidad: 1, cliente: 'c', varianteId: 'a', descontarStock: false });
+      expect(venta.variante).to.equal('a');
+      expect(venta.varianteNombre).to.equal('Negra');
+    });
+  });
 });

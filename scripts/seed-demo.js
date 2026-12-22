@@ -187,6 +187,17 @@ const run = async () => {
     { nombre: "Portón corredizo", descripcion: "Portón de 3 metros con chapa y cerradura.", planillaCosto: plantillas[1]._id, catalogo: "portones", modelo: "corredizo-300", precio: precioDe(plantillas[1].nombre), stock: 0 },
     { nombre: "Mesa ratona industrial", descripcion: "Estructura de hierro y tapa de pino.", planillaCosto: plantillas[2]._id, catalogo: "muebles", modelo: "ratona-industrial", precio: precioDe(plantillas[2].nombre), stock: 3 },
     { nombre: "Puerta de chapa", descripcion: "Puerta exterior con cerradura de embutir.", planillaCosto: plantillas[3]._id, catalogo: "puertas", modelo: "chapa-simple", precio: precioDe(plantillas[3].nombre), stock: 1 },
+    // Con variantes: cada opción tiene su stock y el total es la suma.
+    {
+      nombre: "Mesa elevable", descripcion: "Mesa de altura regulable con estructura de hierro y tapa de madera dura.",
+      catalogo: "muebles", modelo: "elevable", precio: 480000, stock: 2,
+      variantes: [{ nombre: "Estructura negra", stock: 2 }, { nombre: "Estructura blanca", stock: 0 }],
+    },
+    {
+      nombre: "Baranda balcón", descripcion: "Baranda de caño redondo para balcón, por metro lineal.",
+      catalogo: "rejas", modelo: "balcon", precio: 95000, stock: 4,
+      variantes: [{ nombre: "Negra", stock: 3 }, { nombre: "Blanca", stock: 1 }, { nombre: "Gris", stock: 0 }],
+    },
   ]);
 
   // ── Ventas (distintos estados y meses, para que el dashboard tenga datos) ──
