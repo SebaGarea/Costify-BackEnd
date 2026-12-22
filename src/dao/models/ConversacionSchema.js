@@ -13,6 +13,7 @@ export const MOTIVOS_DERIVACION_FIJOS = [
   "palabra_clave", // el cliente escribió "humano", "persona", "reclamo"…
   "mensaje_no_texto", // audio, sticker, ubicación…
   "error_ia", // la IA falló o no respondió
+  "error_envio", // no se pudo enviar la respuesta por el canal (Meta rechazó o no respondió)
   "respuesta_humana", // alguien respondió desde la app (eco de Meta)
   "manual", // se pasó a humano desde Costify
   "limite_mensajes", // el cliente superó el límite de mensajes por hora

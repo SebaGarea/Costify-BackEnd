@@ -58,6 +58,10 @@ services:
       CLOUDINARY_API_SECRET: ""
       EMAIL_USER: ""
       EMAIL_PASS: ""
+      META_APP_SECRET: ""
+      INSTAGRAM_ACCESS_TOKEN: ""
+      WHATSAPP_ACCESS_TOKEN: ""
+      AVISO_DERIVACION_CANAL: "off"
     expose:
       - "8080"
     mem_limit: 220m
