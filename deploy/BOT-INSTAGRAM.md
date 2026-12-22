@@ -32,21 +32,29 @@ Repetí con otro mensaje y el mismo `--cliente=nombre` para seguir la charla. No
 Instagram ni avisos. También existe `POST /api/bot/instagram/prueba` (admin) con `{ "texto": "..." }`,
 que hace lo mismo contra el servidor y respeta los interruptores del bot.
 
-## Conectarlo a Meta (cuando se decida subirlo)
+## Conectarlo a Meta
 
-1. La cuenta de Instagram de El Portal tiene que ser **profesional** (empresa o creador).
-2. En developers.facebook.com: crear una app tipo **Business** y agregar el producto **Instagram**,
-   "API setup with Instagram login".
-3. Agregar la cuenta de Instagram y generar el token con `instagram_business_basic` e
-   `instagram_business_manage_messages`. El token de larga duración dura 60 días: hay que renovarlo.
-4. Webhook: URL `https://<DOMAIN>/api/bot/instagram/webhook`, verify token = el valor de
-   `META_VERIFY_TOKEN`, y suscribir el campo `messages`.
-5. En `deploy/.env.production`: `META_APP_SECRET` (el app secret de Instagram que muestra esa misma
-   pantalla), `META_VERIFY_TOKEN`, `INSTAGRAM_ACCESS_TOKEN`. Para arrancar con cuidado, dejar
-   `INSTAGRAM_MODO_PRUEBA=true` un día y mirar los logs.
-6. Reiniciar `api` y prender el bot y el canal Instagram en Configuración.
+Las apps de Meta nuevas ya no ofrecen "Configuración de la API con inicio de sesión con Instagram":
+se usa **"API setup with Unified login"** (graph.facebook.com). El bot soporta los dos modos y elige
+por `INSTAGRAM_ACCOUNT_ID`: si está, Unified login; si no, Instagram Login (apps viejas).
+
+1. La cuenta de Instagram de El Portal tiene que ser **profesional** y estar en el portfolio comercial de la app.
+2. En la app (Meta for Developers) > API de Instagram > **API setup with Unified login** > Crear nueva configuración:
+   - Activo: la cuenta de Instagram de El Portal.
+   - Permisos mínimos: `instagram_basic` e `instagram_manage_messages`. Nada de anuncios, comentarios ni publicación.
+   - Generar el token de usuario del sistema (no vence) → `INSTAGRAM_ACCESS_TOKEN`. No pegarlo en chats.
+3. El id de la cuenta profesional de Instagram (solo números) → `INSTAGRAM_ACCOUNT_ID`.
+   Suele aparecer en la misma pantalla junto a la cuenta; también es el `entry[].id` de los webhooks.
+4. Configuración de la app > Básica > **Secreto de la app** → `META_APP_SECRET` (con eso Meta firma los webhooks).
+5. Webhooks (producto Webhooks, objeto **Instagram**): URL `https://<DOMAIN>/api/bot/instagram/webhook`,
+   verify token = `META_VERIFY_TOKEN`, y suscribir el campo `messages`. La URL no cambia.
+6. Cargar las variables en `deploy/.env.production`, reiniciar `api` y dejar `INSTAGRAM_MODO_PRUEBA=true`
+   para la primera prueba (el bot procesa pero no manda nada). Después prender el bot y el canal
+   Instagram en Configuración y sacar el modo prueba.
 
 Como la cuenta es propia, alcanza con el acceso estándar de Meta (no hace falta App Review).
+Si Meta no entrega los mensajes, en la app de Instagram: Configuración > Mensajes > Herramientas
+conectadas > permitir el acceso a los mensajes.
 
 ## Aviso de derivación
 
