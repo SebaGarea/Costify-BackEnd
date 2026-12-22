@@ -19,6 +19,7 @@ import {
   eventoCalendarioRouter,
   chatRouter,
   cajaRouter,
+  botRouter,
 } from "./routes/index.js";
 
 import { errorHandler } from "./middlewares/error.handler.js";
@@ -33,7 +34,14 @@ const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
-app.use(express.json());
+// El webhook de Meta se firma sobre el cuerpo crudo: se guarda solo para /api/bot/.
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      if (req.originalUrl?.startsWith("/api/bot/")) req.rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true }));
 
 app.use(helmet({
@@ -62,6 +70,7 @@ app.use("/api/configuracion", configuracionRouter);
 app.use("/api/eventos-calendario", eventoCalendarioRouter);
 app.use("/api/chat", chatRouter);
 app.use("/api/caja", cajaRouter);
+app.use("/api/bot", botRouter);
 
 app.get("/health", (_req, res) => res.json({ status: "ok", timestamp: new Date() }));
 

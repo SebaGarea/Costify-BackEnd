@@ -10,3 +10,4 @@ export { router as configuracionRouter } from "./configuracionRouter.js";
 export { router as eventoCalendarioRouter } from "./eventoCalendarioRouter.js";
 export { router as chatRouter } from "./chatRouter.js";
 export { router as cajaRouter } from "./cajaRouter.js";
+export { router as botRouter } from "./botRouter.js";
