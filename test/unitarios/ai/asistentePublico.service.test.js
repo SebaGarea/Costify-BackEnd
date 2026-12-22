@@ -72,6 +72,15 @@ describe('asistentePublico.service (bot de ventas)', () => {
       expect(prompt).to.match(/trabajos a medida/);
     });
 
+    it('tiene las reglas de venta: arranque natural, precio por transferencia, Tienda Nube, envío', () => {
+      expect(prompt).to.match(/No arranques con "Encontré/);
+      expect(prompt).to.match(/precio es por transferencia/);
+      expect(prompt).to.include('https://elportall.mitiendanube.com');
+      expect(prompt).to.match(/Vendemos por Tienda Nube/);
+      expect(prompt).to.match(/Banfield Oeste/);
+      expect(prompt).to.match(/código postal/);
+    });
+
     it('no incluye el resumen interno del negocio ni datos privados', () => {
       expect(prompt).to.not.match(/Resumen del negocio|perfilNegocio|facturaci[oó]n del mes|saldo/i);
     });
