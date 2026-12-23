@@ -103,6 +103,32 @@ describe("Integración - webhook de Instagram y modo prueba", () => {
     expect((await request(app).get("/api/bot/conversaciones")).status).to.equal(403);
   });
 
+  it("eliminar conversación (admin): 200 con lo borrado, 404 si no existe y 400 con id inválido", async () => {
+    const stub = sinon.stub(conversacionesService, "eliminar");
+    stub.onFirstCall().resolves({ conversacion: { _id: "64b000000000000000000001" }, mensajesEliminados: 3 });
+    stub.onSecondCall().resolves(null);
+
+    const ok = await request(app).delete("/api/bot/conversaciones/64b000000000000000000001");
+    expect(ok.status).to.equal(200);
+    expect(ok.body).to.deep.equal({ eliminada: true, mensajesEliminados: 3 });
+    expect(stub.firstCall.args[0]).to.equal("64b000000000000000000001");
+
+    expect((await request(app).delete("/api/bot/conversaciones/64b000000000000000000002")).status).to.equal(404);
+    expect((await request(app).delete("/api/bot/conversaciones/no-es-id")).status).to.equal(400);
+    expect(stub.callCount).to.equal(2);
+  });
+
+  it("eliminar conversación: un no admin recibe 403 y no se borra nada", async () => {
+    const stub = sinon.stub(conversacionesService, "eliminar").resolves(null);
+    globalThis.__setAuthHandler((req, _res, next) => {
+      req.user = { role: "user" };
+      next();
+    });
+    const res = await request(app).delete("/api/bot/conversaciones/64b000000000000000000001");
+    expect(res.status).to.equal(403);
+    expect(stub.called).to.equal(false);
+  });
+
   it("bandeja: id inválido da 400", async () => {
     const res = await request(app).get("/api/bot/conversaciones/no-es-id");
     expect(res.status).to.equal(400);

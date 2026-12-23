@@ -30,3 +30,5 @@ router.get("/conversaciones", ...soloAdmin, botController.listarConversaciones);
 router.get("/conversaciones/:id", ...soloAdmin, botController.verConversacion);
 router.post("/conversaciones/:id/devolver-al-bot", ...soloAdmin, botController.devolverAlBot);
 router.post("/conversaciones/:id/pasar-a-humano", ...soloAdmin, botController.pasarAHumano);
+// Borra la conversación y sus mensajes solo en Costify (no toca Instagram).
+router.delete("/conversaciones/:id", ...soloAdmin, botController.eliminarConversacion);
