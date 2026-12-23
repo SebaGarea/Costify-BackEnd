@@ -2,9 +2,12 @@ import { expect } from 'chai';
 import { ConversacionModel, MensajeClienteModel } from '../../../src/dao/models/ConversacionSchema.js';
 import {
   aHistorialIA,
+  crearConversacionesService,
   debeVolverAlBot,
   dentroDeVentana,
   horasVolverAlBot,
+  iniciarBarridoVueltaAlBot,
+  detenerBarridoVueltaAlBot,
 } from '../../../src/services/conversaciones.service.js';
 
 const HORA = 60 * 60 * 1000;
@@ -68,9 +71,9 @@ describe('Conversaciones del bot (schemas y reglas)', () => {
   describe('volver solo al bot', () => {
     const derivada = (extra) => ({ estado: 'humano', derivadaEn: hace(13), ultimaRespuestaHumana: null, ...extra });
 
-    it('vuelve después de 12 h sin actividad de una persona (default)', () => {
-      expect(debeVolverAlBot(derivada(), ahora, 12)).to.equal(true);
-      expect(debeVolverAlBot(derivada({ derivadaEn: hace(11) }), ahora, 12)).to.equal(false);
+    it('vuelve después de 24 h sin actividad de una persona (default)', () => {
+      expect(debeVolverAlBot(derivada({ derivadaEn: hace(25) }), ahora, 24)).to.equal(true);
+      expect(debeVolverAlBot(derivada({ derivadaEn: hace(23) }), ahora, 24)).to.equal(false);
     });
 
     it('cuenta desde la última respuesta de la persona', () => {
@@ -83,20 +86,89 @@ describe('Conversaciones del bot (schemas y reglas)', () => {
       expect(debeVolverAlBot(derivada({ derivadaEn: hace(1000) }), ahora, 0)).to.equal(false);
     });
 
-    it('BOT_HORAS_VOLVER_AL_BOT configura las horas (inválido → 12)', () => {
+    it('BOT_HORAS_VOLVER_AL_BOT configura las horas (sin valor o inválido → 24)', () => {
       const original = process.env.BOT_HORAS_VOLVER_AL_BOT;
       try {
         delete process.env.BOT_HORAS_VOLVER_AL_BOT;
-        expect(horasVolverAlBot()).to.equal(12);
+        expect(horasVolverAlBot()).to.equal(24);
         process.env.BOT_HORAS_VOLVER_AL_BOT = '0';
         expect(horasVolverAlBot()).to.equal(0);
         process.env.BOT_HORAS_VOLVER_AL_BOT = '6';
         expect(horasVolverAlBot()).to.equal(6);
         process.env.BOT_HORAS_VOLVER_AL_BOT = 'mucho';
-        expect(horasVolverAlBot()).to.equal(12);
+        expect(horasVolverAlBot()).to.equal(24);
       } finally {
         if (original === undefined) delete process.env.BOT_HORAS_VOLVER_AL_BOT;
         else process.env.BOT_HORAS_VOLVER_AL_BOT = original;
+      }
+    });
+  });
+
+  describe('barrido: devolver solas al bot las conversaciones vencidas', () => {
+    const daoFalso = (humanas) => {
+      const llamadas = { devueltas: null };
+      return {
+        llamadas,
+        listarHumanas: async () => humanas,
+        devolverAlBotVarias: async (ids) => {
+          llamadas.devueltas = ids;
+          return ids.length;
+        },
+      };
+    };
+    const conv = (id, extra) => ({ _id: id, estado: 'humano', derivadaEn: hace(30), ultimaRespuestaHumana: null, ...extra });
+    const conVariable = async (valor, fn) => {
+      const original = process.env.BOT_HORAS_VOLVER_AL_BOT;
+      try {
+        if (valor === undefined) delete process.env.BOT_HORAS_VOLVER_AL_BOT;
+        else process.env.BOT_HORAS_VOLVER_AL_BOT = valor;
+        return await fn();
+      } finally {
+        if (original === undefined) delete process.env.BOT_HORAS_VOLVER_AL_BOT;
+        else process.env.BOT_HORAS_VOLVER_AL_BOT = original;
+      }
+    };
+
+    it('devuelve las de más de 24 h y deja las que una persona atendió hace poco', async () => {
+      const dao = daoFalso([
+        conv('vieja'),
+        conv('reciente', { derivadaEn: hace(10) }),
+        conv('atendida', { derivadaEn: hace(40), ultimaRespuestaHumana: hace(3) }),
+        conv('justo', { derivadaEn: hace(24) }),
+      ]);
+      const r = await conVariable(undefined, () => crearConversacionesService(dao).devolverVencidasAlBot(ahora));
+      expect(r).to.deep.equal({ devueltas: 2 });
+      expect(dao.llamadas.devueltas).to.deep.equal(['vieja', 'justo']);
+    });
+
+    it('sin conversaciones vencidas no escribe nada', async () => {
+      const dao = daoFalso([conv('reciente', { derivadaEn: hace(1) })]);
+      const r = await conVariable(undefined, () => crearConversacionesService(dao).devolverVencidasAlBot(ahora));
+      expect(r).to.deep.equal({ devueltas: 0 });
+      expect(dao.llamadas.devueltas).to.equal(null);
+    });
+
+    it('con BOT_HORAS_VOLVER_AL_BOT=0 nunca devuelve', async () => {
+      const dao = daoFalso([conv('vieja', { derivadaEn: hace(500) })]);
+      const r = await conVariable('0', () => crearConversacionesService(dao).devolverVencidasAlBot(ahora));
+      expect(r).to.deep.equal({ devueltas: 0 });
+      expect(dao.llamadas.devueltas).to.equal(null);
+    });
+
+    it('respeta las horas configuradas', async () => {
+      const dao = daoFalso([conv('a', { derivadaEn: hace(8) })]);
+      const r = await conVariable('6', () => crearConversacionesService(dao).devolverVencidasAlBot(ahora));
+      expect(r.devueltas).to.equal(1);
+    });
+
+    it('el temporizador se crea una sola vez y no mantiene vivo el proceso', () => {
+      try {
+        const t1 = iniciarBarridoVueltaAlBot({ devolverVencidasAlBot: async () => ({ devueltas: 0 }) }, 60 * 60 * 1000);
+        const t2 = iniciarBarridoVueltaAlBot({ devolverVencidasAlBot: async () => ({ devueltas: 0 }) }, 60 * 60 * 1000);
+        expect(t2).to.equal(t1);
+        expect(t1.hasRef()).to.equal(false);
+      } finally {
+        detenerBarridoVueltaAlBot();
       }
     });
   });

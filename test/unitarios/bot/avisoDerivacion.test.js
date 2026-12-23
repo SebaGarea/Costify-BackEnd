@@ -99,4 +99,24 @@ describe("avisoDerivacion.service (aviso al dueño cuando el bot deriva)", () =>
     expect(mails[0].to).to.equal("dueno@ejemplo.com");
     expect(mails[0].subject).to.include("Laura");
   });
+  it("mail: el link lleva a la bandeja del front (/bot/conversaciones/:id) y el asunto nombra al cliente", async () => {
+    Object.assign(process.env, {
+      AVISO_DERIVACION_CANAL: "email",
+      AVISO_EMAIL_PARA: "elportal.herreria@gmail.com",
+      FRONTEND_URL: "https://costify.example.com/",
+    });
+    const mails = [];
+    await crearAvisoDerivacion({ mailer: { sendMail: async (m) => mails.push(m) } }).avisar(CONV);
+    expect(mails).to.have.length(1);
+    expect(mails[0].to).to.equal("elportal.herreria@gmail.com");
+    expect(mails[0].text).to.include(`https://costify.example.com/bot/conversaciones/${CONV._id}`);
+  });
+
+  it("mail sin AVISO_EMAIL_PARA: no lanza y devuelve el error", async () => {
+    Object.assign(process.env, { AVISO_DERIVACION_CANAL: "email" });
+    delete process.env.AVISO_EMAIL_PARA;
+    const r = await crearAvisoDerivacion({ mailer: { sendMail: async () => {} } }).avisar(CONV);
+    expect(r.enviado).to.equal(false);
+    expect(r.error).to.include("AVISO_EMAIL_PARA");
+  });
 });
