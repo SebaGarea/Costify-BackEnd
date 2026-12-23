@@ -35,6 +35,8 @@ const ConversacionSchema = new Schema(
     motivoDerivacion: { type: String, enum: [...MOTIVOS_DERIVACION, null], default: null },
     resumen: { type: String, default: "", maxlength: LIMITES_CONVERSACION.resumen },
     derivadaEn: { type: Date, default: null },
+    // Dudas del cliente que el bot no pudo contestar con los datos cargados (el bot sigue atendiendo; no se deriva).
+    preguntasPendientes: { type: [String], default: [] },
     ultimaActividad: { type: Date, default: Date.now },
     ultimaRespuestaHumana: { type: Date, default: null },
     // Meta permite responder libremente hasta 24 h después del último mensaje del cliente.

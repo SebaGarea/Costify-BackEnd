@@ -137,7 +137,10 @@ export const crearBotVentas = ({
         return derivar(conversacion, "palabra_clave", `El cliente escribió: "${String(mensaje.texto).slice(0, 300)}"`, info);
       }
 
-      const herramientas = crearHerramientas({ onDerivar: (d) => conversaciones.derivar(conversacion._id, d) });
+      const herramientas = crearHerramientas({
+        onDerivar: (d) => conversaciones.derivar(conversacion._id, d),
+        onAnotarPregunta: (d) => conversaciones.anotarPregunta(conversacion._id, d),
+      });
       const historial = await conversaciones.historialParaIA(conversacion._id);
       const r = await responder({ mensajes: historial, tools: herramientas.tools, executeTool: herramientas.executeTool });
 

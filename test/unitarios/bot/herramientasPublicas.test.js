@@ -7,6 +7,7 @@ import {
   DECLARACIONES_PUBLICAS,
   MAX_RESULTADOS_BUSQUEDA,
   MAX_FOTOS_POR_RESPUESTA,
+  MAX_FOTOS_TODAS,
 } from '../../../src/services/herramientasPublicas.service.js';
 import { CAMPOS_PRODUCTO_PUBLICO } from '../../../src/dtos/productoPublico.dto.js';
 import { toolDeclarations } from '../../../src/services/herramientas.service.js';
@@ -45,9 +46,9 @@ describe('herramientasPublicas.service (bot de ventas)', () => {
   });
 
   describe('declaraciones', () => {
-    it('son exactamente las 5 públicas y ninguna interna', () => {
+    it('son exactamente las 6 públicas y ninguna interna', () => {
       const nombres = DECLARACIONES_PUBLICAS.map((t) => t.name);
-      expect(nombres).to.deep.equal(['buscarProductos', 'enviarFotoProducto', 'verProducto', 'infoNegocio', 'derivarAHumano']);
+      expect(nombres).to.deep.equal(['buscarProductos', 'enviarFotoProducto', 'verProducto', 'infoNegocio', 'anotarPreguntaPendiente', 'derivarAHumano']);
       const internas = toolDeclarations.map((t) => t.name);
       expect(nombres.filter((n) => internas.includes(n))).to.deep.equal([]);
       for (const t of DECLARACIONES_PUBLICAS) {
@@ -233,6 +234,22 @@ describe('herramientasPublicas.service (bot de ventas)', () => {
       expect(h.fotos()).to.deep.equal([FOTO]);
     });
 
+    it('con todas: true manda todas las imágenes del producto (la descriptiva incluida), hasta el tope', async () => {
+      const imgs = ['https://x.test/1.jpg', 'https://x.test/2.jpg', 'https://x.test/3.jpg', 'https://x.test/4.jpg', 'https://x.test/5.jpg', 'http://inseguro.test/6.jpg'];
+      dao.getPublicoById.resolves(producto({ imagenes: imgs }));
+      const h = crearHerramientasPublicas({ dao });
+      const r = await h.executeTool('enviarFotoProducto', { id: ID, todas: true });
+      expect(r).to.include({ enviada: true, cantidad: 5 });
+      expect(h.fotos()).to.deep.equal(imgs.slice(0, MAX_FOTOS_TODAS));
+    });
+
+    it('sin todas manda solo la primera, como siempre', async () => {
+      dao.getPublicoById.resolves(producto({ imagenes: ['https://x.test/1.jpg', 'https://x.test/2.jpg', 'https://x.test/3.jpg'] }));
+      const h = crearHerramientasPublicas({ dao });
+      await h.executeTool('enviarFotoProducto', { id: ID });
+      expect(h.fotos()).to.deep.equal(['https://x.test/1.jpg']);
+    });
+
     it('sin foto, con foto no https o con id inválido: no manda nada', async () => {
       const h = crearHerramientasPublicas({ dao });
       dao.getPublicoById.resolves(producto({ imagenes: [] }));
@@ -308,6 +325,24 @@ describe('herramientasPublicas.service (bot de ventas)', () => {
 
     it('tema desconocido → error', async () => {
       expect(await crear()('infoNegocio', { tema: 'precios' })).to.have.property('error');
+    });
+  });
+
+  describe('anotarPreguntaPendiente', () => {
+    it('anota la duda sin derivar', async () => {
+      const onAnotarPregunta = sinon.stub().resolves();
+      const h = crearHerramientasPublicas({ dao, onAnotarPregunta });
+      const r = await h.executeTool('anotarPreguntaPendiente', { pregunta: '  ¿Cómo se fija el soporte de la barra Liber?  ' });
+      expect(r).to.include({ anotada: true });
+      expect(onAnotarPregunta.calledOnceWith({ pregunta: '¿Cómo se fija el soporte de la barra Liber?' })).to.equal(true);
+      expect(h.derivacion()).to.equal(null);
+    });
+
+    it('sin texto no anota, y si falla el guardado igual responde', async () => {
+      const onAnotarPregunta = sinon.stub().rejects(new Error('db'));
+      const h = crearHerramientasPublicas({ dao, onAnotarPregunta });
+      expect(await h.executeTool('anotarPreguntaPendiente', { pregunta: '  ' })).to.include({ anotada: false });
+      expect(await h.executeTool('anotarPreguntaPendiente', { pregunta: 'algo' })).to.include({ anotada: true });
     });
   });
 

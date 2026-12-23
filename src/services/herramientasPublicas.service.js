@@ -15,6 +15,8 @@ import logger from "../config/logger.js";
 
 export const MAX_RESULTADOS_BUSQUEDA = 12;
 export const MAX_FOTOS_POR_RESPUESTA = 3;
+// Con todas: true (por ejemplo la barra de balcón, cuya imagen descriptiva muestra el soporte) entran más fotos.
+export const MAX_FOTOS_TODAS = 4;
 const MAX_LARGO_RESUMEN = 1000;
 
 export const TEMAS_INFO = [...SECCIONES_INFO_PUBLICA, "faq", "todo"];
@@ -45,7 +47,10 @@ export const DECLARACIONES_PUBLICAS = [
       "Manda al cliente, junto con tu respuesta, la foto cargada de un producto (por el id que devolvió buscarProductos o verProducto). Usala cuando el cliente pregunta por un producto concreto o pide verlo. Si no tiene foto, no se manda nada. No pegues links de fotos en el texto.",
     input_schema: {
       type: "object",
-      properties: { id: { type: "string", description: "id del producto" } },
+      properties: {
+        id: { type: "string", description: "id del producto" },
+        todas: { type: "boolean", description: "true para mandar todas las imágenes cargadas del producto (por ejemplo, la descriptiva con el soporte), no solo la primera." },
+      },
       required: ["id"],
     },
   },
@@ -76,9 +81,19 @@ export const DECLARACIONES_PUBLICAS = [
     },
   },
   {
+    name: "anotarPreguntaPendiente",
+    description:
+      "Anota para el equipo una duda del cliente que no podés contestar con los datos cargados (por ejemplo cómo se fija un soporte), SIN derivar: la conversación sigue con vos. Después contestá con lo que sí sabés y seguí ayudando.",
+    input_schema: {
+      type: "object",
+      properties: { pregunta: { type: "string", description: "La duda puntual del cliente, con el producto." } },
+      required: ["pregunta"],
+    },
+  },
+  {
     name: "derivarAHumano",
     description:
-      "Pasa la conversación a una persona del negocio y deja de responder en este chat. Usala cuando el cliente pide una persona, quiere comprar o señar, en trabajos a medida (después de juntar medidas, uso y fotos), reclamos o pagos, o cuando no sabés la respuesta.",
+      "Pasa la conversación a una persona del negocio y deja de responder en este chat. Usala cuando el cliente pide una persona, quiere comprar o señar, en trabajos a medida (después de juntar medidas, uso y fotos), reclamos o pagos, o insiste y tu respuesta no le sirvió. NO la uses porque falte un dato puntual: para eso, anotarPreguntaPendiente.",
     input_schema: {
       type: "object",
       properties: {
@@ -112,6 +127,7 @@ export const crearHerramientasPublicas = ({
   dao = ProductoDAOMongo,
   getInfoPublica = () => configuracionService.getInfoPublica(),
   onDerivar,
+  onAnotarPregunta,
 } = {}) => {
   let derivacion = null;
   const fotos = [];
@@ -154,16 +170,35 @@ export const crearHerramientasPublicas = ({
       return respuesta;
     },
 
-    async enviarFotoProducto({ id } = {}) {
+    async anotarPreguntaPendiente({ pregunta } = {}) {
+      const texto = String(pregunta ?? "").trim();
+      if (!texto) return { anotada: false };
+      try {
+        await onAnotarPregunta?.({ pregunta: texto });
+      } catch (error) {
+        logger.error("Bot de ventas: no se pudo anotar la pregunta pendiente", { error: error.message });
+      }
+      return { anotada: true, indicacion: "Contestá con lo que sí sabés, decile que ese detalle lo confirma una persona del equipo y seguí ayudando. No derives." };
+    },
+
+    async enviarFotoProducto({ id, todas } = {}) {
       if (!mongoose.isValidObjectId(id)) return { enviada: false, motivo: "producto_no_encontrado" };
       const producto = await dao.getPublicoById(id);
       if (!producto) return { enviada: false, motivo: "producto_no_encontrado" };
       const { foto } = await aPublico(producto);
-      if (!urlFotoValida(foto)) {
+      const urls = todas === true
+        ? (Array.isArray(producto.imagenes) ? producto.imagenes : []).map(String).filter(urlFotoValida)
+        : [foto].filter(urlFotoValida);
+      if (!urls.length) {
         return { enviada: false, motivo: "sin_foto", indicacion: "Este producto no tiene foto cargada: respondé solo con texto." };
       }
-      if (!fotos.includes(foto) && fotos.length < MAX_FOTOS_POR_RESPUESTA) fotos.push(foto);
-      return { enviada: true, indicacion: "La foto se manda junto con tu respuesta. No pegues el link." };
+      const tope = todas === true ? MAX_FOTOS_TODAS : MAX_FOTOS_POR_RESPUESTA;
+      for (const url of urls) if (!fotos.includes(url) && fotos.length < tope) fotos.push(url);
+      return {
+        enviada: true,
+        cantidad: urls.length,
+        indicacion: urls.length > 1 ? "Las fotos se mandan junto con tu respuesta. No pegues los links." : "La foto se manda junto con tu respuesta. No pegues el link.",
+      };
     },
 
     async verProducto({ id } = {}) {

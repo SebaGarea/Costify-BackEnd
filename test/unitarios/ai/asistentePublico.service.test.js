@@ -72,6 +72,19 @@ describe('asistentePublico.service (bot de ventas)', () => {
       expect(prompt).to.match(/trabajos a medida/);
     });
 
+    it('intenta resolver antes de derivar: un dato que falta no es motivo para derivar', () => {
+      expect(prompt).to.match(/TRATÁ DE RESOLVER ANTES DE DERIVAR/);
+      expect(prompt).to.match(/anotarPreguntaPendiente/);
+      expect(prompt).to.match(/solo en estos casos/);
+      expect(prompt).to.not.match(/o no estás seguro de la respuesta/);
+    });
+
+    it('barras de balcón: siempre manda todas las imágenes y avisa del soporte y el espacio mínimo', () => {
+      expect(prompt).to.match(/Barras de balcón[^\n]*SIEMPRE enviarFotoProducto con todas: true/);
+      expect(prompt).to.match(/espacio mínimo/);
+      expect(prompt).to.match(/No inventes medidas del soporte/);
+    });
+
     it('tiene las reglas de venta: arranque natural, precio por transferencia, Tienda Nube, envío', () => {
       expect(prompt).to.match(/No arranques con "Encontré/);
       expect(prompt).to.match(/precio es por transferencia/);

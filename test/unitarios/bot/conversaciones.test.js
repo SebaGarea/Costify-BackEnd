@@ -173,6 +173,23 @@ describe('Conversaciones del bot (schemas y reglas)', () => {
     });
   });
 
+  describe('anotarPregunta (dudas pendientes, sin derivar)', () => {
+    it('agrega la duda (recortada) y conserva solo las últimas 20', async () => {
+      const llamadas = [];
+      const svc = crearConversacionesService({ actualizar: async (id, set) => { llamadas.push({ id, set }); return { _id: id }; } });
+      await svc.anotarPregunta('c1', { pregunta: '  ' + 'x'.repeat(400) });
+      expect(llamadas[0].set.$push.preguntasPendientes.$slice).to.equal(-20);
+      expect(llamadas[0].set.$push.preguntasPendientes.$each[0]).to.have.length(300);
+      expect(llamadas[0].set.$set).to.equal(undefined); // no cambia el estado
+      expect(await svc.anotarPregunta('c1', { pregunta: '   ' })).to.equal(null);
+      expect(llamadas).to.have.length(1);
+    });
+
+    it('el esquema arranca sin preguntas pendientes', () => {
+      expect(new ConversacionModel({ canal: 'instagram', clienteId: '1' }).preguntasPendientes).to.have.length(0);
+    });
+  });
+
   describe('actualizarPerfil (nombre y @usuario)', () => {
     const conDao = () => {
       const llamadas = [];
