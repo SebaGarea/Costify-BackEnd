@@ -2,6 +2,7 @@ import { conversacionesService } from "./conversaciones.service.js";
 import { responderClientePublico } from "./asistentePublico.service.js";
 import { crearHerramientasPublicas } from "./herramientasPublicas.service.js";
 import { configuracionService } from "./configuracion.service.js";
+import { esSoloEmoji } from "../utils/emoji.js";
 import logger from "../config/logger.js";
 
 // Decide qué hace el bot con un mensaje del cliente que ya se guardó (conversacionesService.registrarEntrante).
@@ -54,6 +55,12 @@ export const textoDerivacion = (horarioAtencion = "") => {
   );
 };
 
+export const TEXTO_REACCION = "❤️";
+export const TEXTO_MENCION = "¡Gracias por etiquetarnos! ❤️ Si querés consultar por algún producto, escribinos por acá.";
+// Reacciones y menciones: se agradece una sola vez por cliente cada 24 h (en memoria; reiniciar el servidor lo reinicia).
+const PAUSA_AGRADECIMIENTO_MS = 24 * HORA_MS;
+const MAX_AGRADECIDOS = 1000;
+
 export const TEXTO_LIMITE =
   "Recibimos muchos mensajes seguidos. Le pasamos tu consulta a una persona del equipo, que te responde a la brevedad.";
 
@@ -64,6 +71,17 @@ export const crearBotVentas = ({
   getInfoPublica = () => configuracionService.getInfoPublica(),
   ahora = () => new Date(),
 } = {}) => {
+  const agradecidos = new Map();
+  const agradecer = (conversacion, tipo, texto) => {
+    const clave = `${conversacion.canal}:${conversacion.clienteId}:${tipo}`;
+    const t = ahora().getTime();
+    const previo = agradecidos.get(clave);
+    if (previo !== undefined && t - previo < PAUSA_AGRADECIMIENTO_MS) return { accion: "nada", razon: "ya_agradecido" };
+    agradecidos.set(clave, t);
+    if (agradecidos.size > MAX_AGRADECIDOS) agradecidos.delete(agradecidos.keys().next().value);
+    return { accion: "responder", texto };
+  };
+
   const derivar = async (conversacion, motivo, resumen, info) => {
     await conversaciones.derivar(conversacion._id, { motivo, resumen });
     return { accion: "derivar", motivo, texto: textoDerivacion(info.infoPublica?.horarioAtencion) };
@@ -85,6 +103,13 @@ export const crearBotVentas = ({
       if (conversacion.estado === "humano") {
         return { accion: "nada", razon: "conversacion_en_humano" };
       }
+
+      // Reacciones y menciones: nada que vender ni derivar. Se anotan en la Bandeja y, como mucho, se agradece.
+      const tipoMensaje = mensaje.tipo || "texto";
+      if (tipoMensaje === "reaccion") return { accion: "nada", razon: "reaccion" };
+      if (tipoMensaje === "mencion_historia") return agradecer(conversacion, tipoMensaje, TEXTO_MENCION);
+      // El "me gusta" (corazón) y los stickers de Instagram se tratan como un emoji solo.
+      if (tipoMensaje === "sticker" || (tipoMensaje === "texto" && esSoloEmoji(mensaje.texto))) return agradecer(conversacion, "emoji", TEXTO_REACCION);
 
       // Cuenta el mensaje actual. Al pasar el límite se deriva una sola vez: la conversación
       // queda en "humano" y los mensajes siguientes caen en la regla anterior (silencio).

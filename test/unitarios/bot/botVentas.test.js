@@ -86,6 +86,61 @@ describe('botVentas.service (decide qué hace el bot)', () => {
     });
   });
 
+  describe('reacciones, emojis y menciones', () => {
+    const msg = (extra) => ({ ...MSG, ...extra });
+
+    it('un emoji solo (reacción a una historia) se contesta con ❤️, sin IA ni derivar', async () => {
+      const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: msg({ texto: '🔥' }) });
+      expect(r).to.deep.equal({ accion: 'responder', texto: '❤️' });
+      expect(responder.called).to.equal(false);
+      expect(conversaciones.derivar.called).to.equal(false);
+    });
+
+    it('al mismo cliente se le agradece una sola vez cada 24 h', async () => {
+      let t = Date.parse('2026-12-23T10:00:00Z');
+      const bot = crearBotVentas({
+        conversaciones,
+        responder,
+        getInfoPublica: async () => INFO,
+        crearHerramientas: () => herramientas,
+        ahora: () => new Date(t),
+      });
+      expect((await bot.procesarMensaje({ conversacion: CONV, mensaje: msg({ texto: '❤️' }) })).accion).to.equal('responder');
+      expect(await bot.procesarMensaje({ conversacion: CONV, mensaje: msg({ texto: '👍' }) })).to.deep.equal({ accion: 'nada', razon: 'ya_agradecido' });
+      t += 25 * 60 * 60 * 1000;
+      expect((await bot.procesarMensaje({ conversacion: CONV, mensaje: msg({ texto: '❤️' }) })).accion).to.equal('responder');
+    });
+
+    it('un texto con letras no es una reacción: va a la IA', async () => {
+      const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: msg({ texto: '👍 dale, ¿precio?' }) });
+      expect(r.accion).to.equal('responder');
+      expect(responder.calledOnce).to.equal(true);
+    });
+
+    it('el corazón/sticker de Instagram se trata como un emoji: ❤️ y no se deriva', async () => {
+      const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: msg({ tipo: 'sticker', texto: '' }) });
+      expect(r).to.deep.equal({ accion: 'responder', texto: '❤️' });
+      expect(conversaciones.derivar.called).to.equal(false);
+    });
+
+    it('mención en una historia: agradece sin derivar ni avisar', async () => {
+      const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: msg({ tipo: 'mencion_historia', texto: '[Te mencionó en una historia]' }) });
+      expect(r.accion).to.equal('responder');
+      expect(r.texto).to.match(/Gracias por etiquetarnos/);
+      expect(conversaciones.derivar.called).to.equal(false);
+    });
+
+    it('reacción a un mensaje: no contesta', async () => {
+      const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: msg({ tipo: 'reaccion', texto: '[Reaccionó ❤️ a un mensaje]' }) });
+      expect(r).to.deep.equal({ accion: 'nada', razon: 'reaccion' });
+    });
+
+    it('si la conversación está con una persona, no contesta nada', async () => {
+      const r = await crear().procesarMensaje({ conversacion: { ...CONV, estado: 'humano' }, mensaje: msg({ texto: '❤️' }) });
+      expect(r.accion).to.equal('nada');
+    });
+  });
+
   describe('límite de mensajes por hora', () => {
     it('al pasar el límite deriva con un aviso y no llama a la IA', async () => {
       conversaciones.contarMensajesCliente.resolves(31);
@@ -116,8 +171,8 @@ describe('botVentas.service (decide qué hace el bot)', () => {
   });
 
   describe('reglas fijas (sin IA)', () => {
-    it('audio, video, sticker, ubicación u otro → deriva con el horario', async () => {
-      for (const tipo of ['audio', 'video', 'sticker', 'ubicacion', 'otro']) {
+    it('audio, video, ubicación u otro → deriva con el horario', async () => {
+      for (const tipo of ['audio', 'video', 'ubicacion', 'otro']) {
         conversaciones.derivar.resetHistory();
         const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: { ...MSG, tipo, texto: '' } });
         expect(r, tipo).to.deep.equal({
