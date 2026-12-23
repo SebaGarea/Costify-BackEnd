@@ -21,7 +21,7 @@ export const MOTIVOS_DERIVACION_FIJOS = [
 export const MOTIVOS_DERIVACION = [...MOTIVOS_DERIVACION_IA, ...MOTIVOS_DERIVACION_FIJOS];
 
 export const ROLES_MENSAJE = ["cliente", "bot", "humano"];
-export const TIPOS_MENSAJE = ["texto", "imagen", "audio", "video", "sticker", "ubicacion", "otro"];
+export const TIPOS_MENSAJE = ["texto", "imagen", "audio", "video", "sticker", "ubicacion", "reaccion", "mencion_historia", "otro"];
 
 export const LIMITES_CONVERSACION = { texto: 4000, resumen: 1000, nombre: 200, usuario: 100 };
 

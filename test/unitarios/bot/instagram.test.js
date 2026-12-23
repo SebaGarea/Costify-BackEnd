@@ -95,12 +95,39 @@ describe("instagram.service (canal Instagram del bot)", () => {
       expect(evs[0].mediaUrl).to.equal("https://x/img.jpg");
     });
 
-    it("ignora leídos, reacciones, borrados, otros objetos y textos vacíos", () => {
+    it("reacción a un mensaje: evento 'reaccion' (se anota, no se contesta)", () => {
+      const [ev] = parsearWebhook(
+        wh([{ sender: { id: "C1" }, recipient: { id: "IGBIZ" }, timestamp: 1700000000000, reaction: { mid: "m1", action: "react", reaction: "love", emoji: "❤️" } }])
+      );
+      expect(ev).to.include({ tipo: "entrante", clienteId: "C1", tipoMensaje: "reaccion", texto: "[Reaccionó ❤️ a un mensaje]" });
+      expect(ev.metaMessageId).to.include("reaccion:m1:C1");
+    });
+
+    it("mención en una historia: tipo mencion_historia con texto descriptivo", () => {
+      const [ev] = parsearWebhook(
+        wh([{ sender: { id: "C1" }, message: { mid: "h1", attachments: [{ type: "story_mention", payload: { url: "https://x/s.jpg" } }] } }])
+      );
+      expect(ev).to.include({ tipoMensaje: "mencion_historia", texto: "[Te mencionó en una historia]" });
+    });
+
+    it("respuesta a una historia: el texto lleva el contexto; un emoji solo queda tal cual", () => {
+      const evs = parsearWebhook(
+        wh([
+          { sender: { id: "C1" }, message: { mid: "r1", text: "¿Cuánto sale?", reply_to: { story: { id: "s1", url: "https://x/s" } } } },
+          { sender: { id: "C1" }, message: { mid: "r2", text: "❤️", reply_to: { story: { id: "s1" } } } },
+          { sender: { id: "C1" }, message: { mid: "r3", text: "Hola" } },
+        ])
+      );
+      expect(evs.map((e) => e.texto)).to.deep.equal(["[Respondió a una historia nuestra] ¿Cuánto sale?", "❤️", "Hola"]);
+    });
+
+    it("ignora leídos, reacciones sacadas o de la propia cuenta, borrados, otros objetos y textos vacíos", () => {
       expect(
         parsearWebhook(
           wh([
             { sender: { id: "C1" }, read: { mid: "m1" } },
-            { sender: { id: "C1" }, reaction: { mid: "m1", action: "react" } },
+            { sender: { id: "C1" }, reaction: { mid: "m1", action: "unreact" } },
+            { sender: { id: "IGBIZ" }, reaction: { mid: "m1", action: "react", emoji: "❤️" } },
             { sender: { id: "C1" }, message: { mid: "m3", is_deleted: true } },
             { sender: { id: "C1" }, message: { mid: "m4", text: "   " } },
           ])

@@ -52,6 +52,8 @@ export const verificarFirma = (rawBody, header, secret = env("META_APP_SECRET"))
   return igualSeguro(header, esperado);
 };
 
+import { esSoloEmoji } from "../utils/emoji.js";
+
 const TIPOS_ADJUNTO = { image: "imagen", audio: "audio", video: "video", ig_reel: "video", reel: "video" };
 
 /**
@@ -63,6 +65,23 @@ export const parsearWebhook = (body) => {
   const eventos = [];
   for (const entry of body.entry) {
     for (const ev of Array.isArray(entry?.messaging) ? entry.messaging : []) {
+      // Alguien reaccionó (❤️, 👍...) a un mensaje del chat: se anota, el bot no contesta.
+      const reaccion = ev?.reaction;
+      if (reaccion && !ev.message) {
+        const clienteId = String(ev.sender?.id ?? "");
+        if (!clienteId || clienteId === String(entry?.id ?? "") || reaccion.action === "unreact" || !reaccion.mid) continue;
+        const emoji = typeof reaccion.emoji === "string" && reaccion.emoji.trim() ? reaccion.emoji.trim() : "❤️";
+        eventos.push({
+          tipo: "entrante",
+          clienteId,
+          metaMessageId: `reaccion:${reaccion.mid}:${clienteId}:${ev.timestamp ?? ""}`,
+          texto: `[Reaccionó ${emoji} a un mensaje]`,
+          tipoMensaje: "reaccion",
+          mediaUrl: null,
+          fecha: ev.timestamp ? new Date(Number(ev.timestamp)) : new Date(),
+        });
+        continue;
+      }
       const m = ev?.message;
       if (!m || !m.mid || m.is_deleted || m.is_unsupported) continue;
       const eco = Boolean(m.is_echo);
@@ -73,7 +92,12 @@ export const parsearWebhook = (body) => {
       let tipoMensaje = "texto";
       if (adjunto) tipoMensaje = TIPOS_ADJUNTO[adjunto.type] || "otro";
       if (m.sticker_id || adjunto?.type === "like_heart") tipoMensaje = "sticker";
-      const texto = typeof m.text === "string" ? m.text : "";
+      if (adjunto?.type === "story_mention") tipoMensaje = "mencion_historia";
+      let texto = typeof m.text === "string" ? m.text : "";
+      if (tipoMensaje === "mencion_historia") texto = "[Te mencionó en una historia]";
+      // Respuesta a una historia: el texto lleva el contexto para que el bot sepa de qué habla.
+      // Un emoji solo (reacción rápida) se deja tal cual: el bot lo reconoce y contesta con un corazón.
+      else if (m.reply_to?.story && texto.trim() && !esSoloEmoji(texto)) texto = `[Respondió a una historia nuestra] ${texto.trim()}`;
       if (tipoMensaje === "texto" && !texto.trim()) continue;
 
       eventos.push({
