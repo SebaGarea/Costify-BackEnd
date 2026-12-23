@@ -158,6 +158,31 @@ describe("Integración (Mongo real) - conversaciones del bot", function () {
     expect((await svc.devolverVencidasAlBot()).devueltas).to.equal(0);
   });
 
+  it("eliminar borra solo esa conversación y sus mensajes; si el cliente vuelve a escribir, arranca de cero con el bot", async () => {
+    const a = await svc.registrarEntrante(entrante({ clienteId: "ig-del-a", metaMessageId: "del-a1" }));
+    await svc.registrarEntrante(entrante({ clienteId: "ig-del-a", metaMessageId: "del-a2", texto: "segundo" }));
+    await svc.registrarRespuestaBot(a.conversacion._id, { texto: "respuesta del bot" });
+    const b = await svc.registrarEntrante(entrante({ clienteId: "ig-del-b", metaMessageId: "del-b1" }));
+    await svc.derivar(a.conversacion._id, { motivo: "compra", resumen: "x" });
+
+    const r = await svc.eliminar(a.conversacion._id);
+    expect(r.mensajesEliminados).to.equal(3);
+    expect(await svc.getById(a.conversacion._id)).to.equal(null);
+    expect(await MensajeClienteModel.countDocuments({ conversacionId: a.conversacion._id })).to.equal(0);
+
+    // La otra conversación no se toca.
+    expect(await svc.getById(b.conversacion._id)).to.not.equal(null);
+    expect(await MensajeClienteModel.countDocuments({ conversacionId: b.conversacion._id })).to.equal(1);
+
+    // Borrar algo que ya no existe no falla.
+    expect(await svc.eliminar(a.conversacion._id)).to.equal(null);
+
+    // Si el cliente escribe de nuevo, es una conversación nueva, atendida por el bot.
+    const nueva = await svc.registrarEntrante(entrante({ clienteId: "ig-del-a", metaMessageId: "del-a3" }));
+    expect(nueva.conversacion.estado).to.equal("bot");
+    expect(String(nueva.conversacion._id)).to.not.equal(String(a.conversacion._id));
+  });
+
   it("listar: más recientes primero, filtrando por estado", async () => {
     const derivadas = await svc.listar({ estado: "humano" });
     expect(derivadas.every((c) => c.estado === "humano")).to.equal(true);

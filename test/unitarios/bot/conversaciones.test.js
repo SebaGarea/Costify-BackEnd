@@ -173,6 +173,26 @@ describe('Conversaciones del bot (schemas y reglas)', () => {
     });
   });
 
+  describe('eliminar una conversación', () => {
+    it('delega en el DAO y devuelve lo borrado', async () => {
+      const pedidos = [];
+      const dao = {
+        eliminar: async (id) => {
+          pedidos.push(id);
+          return { conversacion: { _id: id, canal: 'instagram' }, mensajesEliminados: 7 };
+        },
+      };
+      const r = await crearConversacionesService(dao).eliminar('abc');
+      expect(pedidos).to.deep.equal(['abc']);
+      expect(r.mensajesEliminados).to.equal(7);
+    });
+
+    it('si no existe devuelve null (no lanza)', async () => {
+      const r = await crearConversacionesService({ eliminar: async () => null }).eliminar('nada');
+      expect(r).to.equal(null);
+    });
+  });
+
   it('ventana de 24 h', () => {
     expect(dentroDeVentana({ ventana24hHasta: new Date(ahora.getTime() + HORA) }, ahora)).to.equal(true);
     expect(dentroDeVentana({ ventana24hHasta: hace(1) }, ahora)).to.equal(false);

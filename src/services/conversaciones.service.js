@@ -185,6 +185,19 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
     return { devueltas };
   },
 
+  /** Elimina una conversación y sus mensajes de Costify (no borra nada en Instagram). */
+  async eliminar(conversacionId) {
+    const r = await dao.eliminar(conversacionId);
+    if (r) {
+      logger.info("Bot de ventas: conversación eliminada desde Costify", {
+        conversacionId: String(conversacionId),
+        canal: r.conversacion.canal,
+        mensajesEliminados: r.mensajesEliminados,
+      });
+    }
+    return r;
+  },
+
   /** Historial para el asistente público: solo los últimos N mensajes. */
   async historialParaIA(conversacionId, limite = LIMITES_ASISTENTE_PUBLICO.mensajes) {
     return aHistorialIA(await dao.ultimosMensajes(conversacionId, limite));

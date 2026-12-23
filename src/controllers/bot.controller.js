@@ -105,6 +105,12 @@ export const botController = {
     return c;
   }),
 
+  eliminarConversacion: accion("eliminarConversacion", async (req) => {
+    const r = await conversacionesService.eliminar(idValido(req.params.id));
+    if (!r) throw errorHttp(404, "Conversación no encontrada");
+    return { eliminada: true, mensajesEliminados: r.mensajesEliminados };
+  }),
+
   pasarAHumano: accion("pasarAHumano", async (req) => {
     const c = await conversacionesService.derivar(idValido(req.params.id), {
       motivo: "manual",

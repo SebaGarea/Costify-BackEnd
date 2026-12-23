@@ -42,6 +42,18 @@ export class ConversacionDAOMongo {
     return ConversacionModel.find(filtro).sort({ ultimaActividad: -1 }).limit(limite).lean();
   }
 
+  /**
+   * Borra la conversación y todos sus mensajes, solo de la base de Costify (no toca Instagram).
+   * Primero la conversación: si algo falla a mitad de camino, quedan mensajes sueltos que nadie ve.
+   * @returns {Promise<{conversacion: object, mensajesEliminados: number} | null>} null si no existe.
+   */
+  static async eliminar(id) {
+    const conversacion = await ConversacionModel.findByIdAndDelete(id).lean();
+    if (!conversacion) return null;
+    const r = await MensajeClienteModel.deleteMany({ conversacionId: conversacion._id });
+    return { conversacion, mensajesEliminados: r.deletedCount ?? 0 };
+  }
+
   /** Conversaciones en manos de una persona, las más viejas primero (barrido de vuelta al bot). */
   static async listarHumanas(limite = 500) {
     return ConversacionModel.find({ estado: "humano" }).sort({ derivadaEn: 1 }).limit(limite).lean();
