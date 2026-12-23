@@ -137,10 +137,13 @@ const palabrasCatalogo = (p) =>
     .filter((w) => w && !PALABRAS_VACIAS.has(w))
     .map(singular);
 
-/** ¿El catálogo del producto es justamente lo que se buscó? ("mesa" ↔ catálogo "mesa", pero no "mesa de arrime"). */
+/**
+ * ¿El catálogo del producto está dentro de lo que se buscó? ("mesa" y "mesa de comedor" ↔ catálogo "mesa";
+ * "mesa" no coincide con el catálogo "mesa de arrime", que además pide "arrime").
+ */
 const catalogoEsLoBuscado = (producto, palabras) => {
   const cat = palabrasCatalogo(producto);
-  return cat.length > 0 && cat.length === palabras.length && cat.every((w) => palabras.includes(w));
+  return cat.length > 0 && cat.every((w) => palabras.includes(w));
 };
 
 /**
@@ -227,12 +230,17 @@ export const buscarEnCatalogo = (texto, productos = [], { max = 12 } = {}) => {
   const familia = evaluados.filter((e) => !cercanos.includes(e) && familias.has(claveFamilia(e.producto)));
   const noEncontrado = palabras.filter((_, i) => !cercanos.some((e) => e.coinciden[i]));
   const candidatos = [...ordenar(cercanos), ...ordenar(familia)];
+  if (candidatos.length <= max) {
+    return { ids: aIds(candidatos), parcial: true, noEncontrado, total: candidatos.length, hayMas: false, masDelMismoTipo: {} };
+  }
+  // Demasiados para mostrar: igual que arriba, un representante por tipo (los del catálogo buscado no se agrupan).
+  const visibles = agruparPorTipo(candidatos).slice(0, max);
   return {
-    ids: aIds(candidatos),
+    ids: visibles.map((g) => String(g.e.producto._id)),
     parcial: true,
     noEncontrado,
     total: candidatos.length,
-    hayMas: candidatos.length > max,
-    masDelMismoTipo: {},
+    hayMas: true,
+    masDelMismoTipo: Object.fromEntries(visibles.filter((g) => g.mas > 0).map((g) => [String(g.e.producto._id), g.mas])),
   };
 };
