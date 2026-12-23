@@ -193,6 +193,24 @@ describe('busquedaCatalogo (búsqueda tolerante del bot)', () => {
       expect(buscarEnCatalogo('mesa', lista).ids).to.deep.equal(['z', 'a']);
     });
 
+    it('regresión: "mesa de comedor" (una palabra que no existe) tampoco deja afuera a la Nord y la Maya', () => {
+      const r = buscarEnCatalogo('mesa de comedor', MESAS, { max: 12 });
+      expect(r.parcial).to.equal(true);
+      expect(r.noEncontrado).to.deep.equal(['comedor']);
+      expect(r.ids.slice(0, 2)).to.deep.equal(['nord', 'maya']);
+      expect(r.total).to.equal(14);
+      expect(r.hayMas).to.equal(true);
+      expect(r.ids.filter((id) => id.startsWith('arrime'))).to.have.length(1);
+      expect(Object.values(r.masDelMismoTipo)).to.have.members([5, 4]);
+    });
+
+    it('parcial con pocos candidatos: se devuelven todos, sin agrupar (variantes para elegir)', () => {
+      const r = buscarEnCatalogo('mesa kirikan roble', P);
+      expect(r.parcial).to.equal(true);
+      expect(r.hayMas).to.equal(false);
+      expect(r.masDelMismoTipo).to.deep.equal({});
+    });
+
     it('con coincidencia parcial avisa si cortó la lista (total y hayMas)', () => {
       const muchos = Array.from({ length: 5 }, (_, i) => ({ _id: `m${i}`, nombre: `Mesa Roble ${i}`, modelo: 'roble', variante: `v${i}`, catalogo: 'mesas' }));
       const r = buscarEnCatalogo('mesa kirikan roble', muchos, { max: 3 });
