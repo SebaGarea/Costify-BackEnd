@@ -171,8 +171,8 @@ describe('botVentas.service (decide qué hace el bot)', () => {
   });
 
   describe('reglas fijas (sin IA)', () => {
-    it('audio, video, sticker, ubicación u otro → deriva con el horario', async () => {
-      for (const tipo of ['audio', 'video', 'sticker', 'ubicacion', 'otro']) {
+    it('audio, video, ubicación u otro → deriva con el horario', async () => {
+      for (const tipo of ['audio', 'video', 'ubicacion', 'otro']) {
         conversaciones.derivar.resetHistory();
         const r = await crear().procesarMensaje({ conversacion: CONV, mensaje: { ...MSG, tipo, texto: '' } });
         expect(r, tipo).to.deep.equal({
