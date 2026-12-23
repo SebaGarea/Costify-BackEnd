@@ -25,6 +25,18 @@ describe('Catálogo del bot', () => {
       expect(f).to.include({ visibleEnBot: true, activo: true, diasEntregaConStock: 2, diasFabricacion: null, stock: 2 });
     });
 
+    it('incluye el stock por variante (y vacío si no tiene variantes)', () => {
+      expect(armarFilaCatalogo(completo()).variantes).to.deep.equal([]);
+      const f = armarFilaCatalogo(
+        completo({ stock: 5, variantes: [{ _id: 'v1', nombre: 'Negra', stock: 3 }, { _id: 'v2', nombre: 'Blanca', stock: 2 }] })
+      );
+      expect(f.variantes).to.deep.equal([
+        { _id: 'v1', nombre: 'Negra', stock: 3 },
+        { _id: 'v2', nombre: 'Blanca', stock: 2 },
+      ]);
+      expect(f.stock).to.equal(5);
+    });
+
     it('marca lo que falta: descripción, precio, foto y días de fabricación sin stock', () => {
       const f = armarFilaCatalogo({ _id: 'p2', nombre: 'Banco', modelo: 'banco', precio: 0, stock: 0 });
       expect(f.estado).to.equal('incompleto');
