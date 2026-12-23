@@ -26,6 +26,7 @@ export const LIMITE_BYTES_MENSAJE = 1000;
 const API_VERSION_DEFAULT = "v26.0";
 const MAX_REINTENTOS = 3;
 const TIMEOUT_MS = 10000;
+const PERFIL_TIMEOUT_MS = 5000;
 
 const env = (k) => String(process.env[k] ?? "").trim();
 export const modoPrueba = () => env("INSTAGRAM_MODO_PRUEBA").toLowerCase() === "true";
@@ -122,6 +123,49 @@ export const urlEnvio = () => {
     return `https://graph.facebook.com/${version}/${cuenta}/messages`;
   }
   return `https://graph.instagram.com/${version}/me/messages`;
+};
+
+/**
+ * URL del perfil del cliente (nombre y @usuario) según el modo, igual que urlEnvio.
+ * El id tiene que ser solo números (IGSID) para que no se arme otra ruta.
+ */
+export const urlPerfil = (clienteId) => {
+  const id = String(clienteId ?? "");
+  if (!/^\d+$/.test(id)) throw new Error("El id del cliente tiene que ser solo números");
+  const version = env("INSTAGRAM_API_VERSION") || API_VERSION_DEFAULT;
+  const host = env("INSTAGRAM_ACCOUNT_ID") ? "graph.facebook.com" : "graph.instagram.com";
+  return `https://${host}/${version}/${id}?fields=name,username`;
+};
+
+/**
+ * Nombre y @usuario de quien le escribe a la cuenta. Un solo intento y nunca lanza: si Meta no lo da
+ * (permiso, ventana vencida, error), devuelve null y la conversación sigue sin nombre.
+ * En modo prueba no llama a Meta. No se loguea el token.
+ * @returns {Promise<{nombre:string, usuario:string}|null>}
+ */
+export const obtenerPerfil = async ({ clienteId, fetchImpl = globalThis.fetch, forzarPrueba = false } = {}) => {
+  const token = env("INSTAGRAM_ACCESS_TOKEN");
+  if (!token || forzarPrueba || modoPrueba() || !/^\d+$/.test(String(clienteId ?? ""))) return null;
+  try {
+    const res = await fetchImpl(urlPerfil(clienteId), {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(PERFIL_TIMEOUT_MS),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      logger.warn("Instagram: no se pudo pedir el perfil del cliente", {
+        clienteId: String(clienteId),
+        error: data?.error ? `${data.error.code ?? ""} ${data.error.message ?? ""}`.trim() : `HTTP ${res.status}`,
+      });
+      return null;
+    }
+    const nombre = String(data?.name ?? "").trim();
+    const usuario = String(data?.username ?? "").trim().replace(/^@/, "");
+    return nombre || usuario ? { nombre, usuario } : null;
+  } catch (err) {
+    logger.warn("Instagram: falló el pedido del perfil del cliente", { clienteId: String(clienteId), error: err.message });
+    return null;
+  }
 };
 
 const esTransitorio = (status) => status === 429 || status >= 500;

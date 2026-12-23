@@ -173,6 +173,35 @@ describe('Conversaciones del bot (schemas y reglas)', () => {
     });
   });
 
+  describe('actualizarPerfil (nombre y @usuario)', () => {
+    const conDao = () => {
+      const llamadas = [];
+      return { llamadas, dao: { actualizar: async (id, set) => { llamadas.push({ id, set }); return { _id: id }; } } };
+    };
+
+    it('guarda nombre y usuario (sin arroba, sin espacios)', async () => {
+      const { llamadas, dao } = conDao();
+      await crearConversacionesService(dao).actualizarPerfil('c1', { nombre: '  Laura  ', usuario: '@laura.p ' });
+      expect(llamadas).to.deep.equal([{ id: 'c1', set: { $set: { nombre: 'Laura', usuario: 'laura.p' } } }]);
+    });
+
+    it('nunca pisa con vacío: solo escribe lo que viene con valor', async () => {
+      const { llamadas, dao } = conDao();
+      const svc = crearConversacionesService(dao);
+      await svc.actualizarPerfil('c1', { nombre: '', usuario: 'solo_usuario' });
+      expect(llamadas[0].set).to.deep.equal({ $set: { usuario: 'solo_usuario' } });
+      expect(await svc.actualizarPerfil('c1', { nombre: '  ', usuario: '@' })).to.equal(null);
+      expect(await svc.actualizarPerfil('c1')).to.equal(null);
+      expect(llamadas).to.have.length(1);
+    });
+
+    it('el esquema acepta el usuario y arranca vacío', () => {
+      const c = new ConversacionModel({ canal: 'instagram', clienteId: '1' });
+      expect(c.usuario).to.equal('');
+      expect(new ConversacionModel({ canal: 'instagram', clienteId: '1', usuario: 'x'.repeat(101) }).validateSync().errors).to.have.key('usuario');
+    });
+  });
+
   describe('eliminar una conversación', () => {
     it('delega en el DAO y devuelve lo borrado', async () => {
       const pedidos = [];

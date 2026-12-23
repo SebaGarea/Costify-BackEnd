@@ -158,6 +158,24 @@ describe("Integración (Mongo real) - conversaciones del bot", function () {
     expect((await svc.devolverVencidasAlBot()).devueltas).to.equal(0);
   });
 
+  it("actualizarPerfil guarda nombre y usuario en la conversación y no los pisa con vacío", async () => {
+    const { conversacion } = await svc.registrarEntrante(entrante({ clienteId: "ig-perfil", nombre: undefined, metaMessageId: "perfil-1" }));
+    expect(conversacion.nombre).to.equal("");
+    expect(conversacion.usuario).to.equal("");
+
+    await svc.actualizarPerfil(conversacion._id, { nombre: "Laura Pérez", usuario: "@laura.p" });
+    let c = await svc.getById(conversacion._id);
+    expect(c).to.include({ nombre: "Laura Pérez", usuario: "laura.p" });
+
+    await svc.actualizarPerfil(conversacion._id, { nombre: "", usuario: "" });
+    c = await svc.getById(conversacion._id);
+    expect(c).to.include({ nombre: "Laura Pérez", usuario: "laura.p" });
+
+    // Un mensaje nuevo sin nombre en el webhook no borra lo guardado.
+    const r = await svc.registrarEntrante(entrante({ clienteId: "ig-perfil", nombre: undefined, metaMessageId: "perfil-2" }));
+    expect(r.conversacion).to.include({ nombre: "Laura Pérez", usuario: "laura.p" });
+  });
+
   it("eliminar borra solo esa conversación y sus mensajes; si el cliente vuelve a escribir, arranca de cero con el bot", async () => {
     const a = await svc.registrarEntrante(entrante({ clienteId: "ig-del-a", metaMessageId: "del-a1" }));
     await svc.registrarEntrante(entrante({ clienteId: "ig-del-a", metaMessageId: "del-a2", texto: "segundo" }));

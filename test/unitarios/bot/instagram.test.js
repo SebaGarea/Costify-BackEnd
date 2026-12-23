@@ -10,6 +10,8 @@ import {
   urlImagenParaMeta,
   __setDormir,
   urlEnvio,
+  urlPerfil,
+  obtenerPerfil,
   LIMITE_BYTES_MENSAJE,
 } from "../../../src/services/instagram.service.js";
 
@@ -292,6 +294,57 @@ describe("instagram.service (canal Instagram del bot)", () => {
       } catch (err) {
         expect(err.message).to.include("INSTAGRAM_ACCESS_TOKEN");
       }
+    });
+  });
+
+  describe("obtenerPerfil (nombre y @usuario del cliente)", () => {
+    it("urlPerfil: Instagram Login por defecto y Facebook Login con INSTAGRAM_ACCOUNT_ID; el id solo con números", () => {
+      expect(urlPerfil("1789")).to.equal("https://graph.instagram.com/v26.0/1789?fields=name,username");
+      process.env.INSTAGRAM_ACCOUNT_ID = "555";
+      process.env.INSTAGRAM_API_VERSION = "v30.0";
+      expect(urlPerfil("1789")).to.equal("https://graph.facebook.com/v30.0/1789?fields=name,username");
+      expect(() => urlPerfil("1789/../me")).to.throw("solo números");
+    });
+
+    it("pide el perfil con el token en el header y devuelve nombre y usuario sin arroba", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "tok-secreto";
+      const pedidos = [];
+      const fetchImpl = async (url, opts) => {
+        pedidos.push({ url, auth: opts.headers.Authorization });
+        return respuesta(200, { name: " Laura Pérez ", username: "@laura.p", id: "1789" });
+      };
+      const r = await obtenerPerfil({ clienteId: "1789", fetchImpl });
+      expect(r).to.deep.equal({ nombre: "Laura Pérez", usuario: "laura.p" });
+      expect(pedidos).to.deep.equal([{ url: "https://graph.instagram.com/v26.0/1789?fields=name,username", auth: "Bearer tok-secreto" }]);
+      expect(pedidos[0].url).to.not.include("tok-secreto");
+    });
+
+    it("alcanza con uno de los dos datos", async () => {
+      process.env.INSTAGRAM_ACCESS_TOKEN = "t";
+      expect(await obtenerPerfil({ clienteId: "1", fetchImpl: async () => respuesta(200, { username: "solo_usuario" }) })).to.deep.equal({ nombre: "", usuario: "solo_usuario" });
+      expect(await obtenerPerfil({ clienteId: "1", fetchImpl: async () => respuesta(200, {}) })).to.equal(null);
+    });
+
+    it("nunca lanza: error de Meta, red caída, sin token, modo prueba o id raro → null y sin llamar a Meta cuando no hace falta", async () => {
+      let llamadas = 0;
+      const contar = (fn) => async (...a) => {
+        llamadas++;
+        return fn(...a);
+      };
+      // sin token
+      expect(await obtenerPerfil({ clienteId: "1", fetchImpl: contar(async () => respuesta(200, { name: "x" })) })).to.equal(null);
+      expect(llamadas).to.equal(0);
+
+      process.env.INSTAGRAM_ACCESS_TOKEN = "t";
+      expect(await obtenerPerfil({ clienteId: "1", fetchImpl: contar(async () => respuesta(400, { error: { code: 100, message: "sin permiso" } })) })).to.equal(null);
+      expect(await obtenerPerfil({ clienteId: "1", fetchImpl: contar(async () => { throw new Error("red caída"); }) })).to.equal(null);
+      expect(llamadas).to.equal(2); // un solo intento cada uno, sin reintentos
+
+      expect(await obtenerPerfil({ clienteId: "prueba-seba", fetchImpl: contar(async () => respuesta(200, { name: "x" })) })).to.equal(null);
+      expect(await obtenerPerfil({ clienteId: "1", forzarPrueba: true, fetchImpl: contar(async () => respuesta(200, { name: "x" })) })).to.equal(null);
+      process.env.INSTAGRAM_MODO_PRUEBA = "true";
+      expect(await obtenerPerfil({ clienteId: "1", fetchImpl: contar(async () => respuesta(200, { name: "x" })) })).to.equal(null);
+      expect(llamadas).to.equal(2);
     });
   });
 });

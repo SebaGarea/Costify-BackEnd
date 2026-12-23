@@ -185,6 +185,20 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
     return { devueltas };
   },
 
+  /**
+   * Guarda el nombre y el @usuario del cliente (los que da la API de Instagram).
+   * Solo escribe lo que viene con valor: nunca pisa un dato con vacío.
+   */
+  async actualizarPerfil(conversacionId, { nombre, usuario } = {}) {
+    const set = {};
+    const n = recortar(nombre, LIMITES_CONVERSACION.nombre);
+    const u = recortar(usuario, LIMITES_CONVERSACION.usuario).replace(/^@/, "");
+    if (n) set.nombre = n;
+    if (u) set.usuario = u;
+    if (!Object.keys(set).length) return null;
+    return dao.actualizar(conversacionId, { $set: set });
+  },
+
   /** Elimina una conversación y sus mensajes de Costify (no borra nada en Instagram). */
   async eliminar(conversacionId) {
     const r = await dao.eliminar(conversacionId);

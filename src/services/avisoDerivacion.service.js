@@ -44,7 +44,8 @@ export const linkConversacion = (conversacionId) => {
 
 /** Texto del aviso, en una sola línea por parte (WhatsApp no acepta saltos en parámetros de plantilla). */
 export const armarAviso = (conversacion) => {
-  const quien = conversacion.nombre || "Un cliente";
+  const usuario = conversacion.usuario ? `@${String(conversacion.usuario).replace(/^@/, "")}` : "";
+  const quien = conversacion.nombre && usuario ? `${conversacion.nombre} (${usuario})` : conversacion.nombre || usuario || "Un cliente";
   const canal = conversacion.canal === "instagram" ? "Instagram" : conversacion.canal;
   const motivo = MOTIVOS_TEXTO[conversacion.motivoDerivacion] || "necesita una persona";
   const resumen = String(conversacion.resumen || "").replace(/\s+/g, " ").trim().slice(0, 500);
