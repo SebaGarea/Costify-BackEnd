@@ -47,6 +47,12 @@ export const armarFilaCatalogo = (producto, visiblesPorModelo = new Map()) => {
     diasEntregaConStock: Number.isFinite(diasEntrega) ? diasEntrega : 2,
     diasFabricacion: Number.isFinite(diasFab) && producto.diasFabricacion !== null ? diasFab : null,
     stock: Number(producto.stock) || 0,
+    // Stock por variante (el mismo que se edita en Productos); vacío si el producto no tiene variantes.
+    variantes: (Array.isArray(producto.variantes) ? producto.variantes : []).map((v) => ({
+      _id: String(v._id),
+      nombre: texto(v.nombre),
+      stock: Math.max(0, Math.trunc(Number(v.stock)) || 0),
+    })),
     estado: oculto ? "oculto" : faltantes.length ? "incompleto" : "listo",
     faltantes,
     avisos,
