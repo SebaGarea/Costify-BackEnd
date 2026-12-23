@@ -81,6 +81,25 @@ describe('asistentePublico.service (bot de ventas)', () => {
       expect(prompt).to.match(/código postal/);
     });
 
+    it('pide un formato amigable para Instagram: emojis, saltos de línea y viñetas con ícono', () => {
+      expect(prompt).to.match(/saltos de línea/);
+      expect(prompt).to.match(/emojis, sin exagerar/);
+      expect(prompt).to.match(/viñetas cortas, una por línea, empezando con un ícono/);
+      ['💰', '📏', '🚚'].forEach((icono) => expect(prompt).to.include(icono));
+      expect(prompt).to.match(/Precio:/);
+      expect(prompt).to.match(/Medidas:/);
+      expect(prompt).to.match(/Envío:/);
+      expect(prompt).to.match(/nunca inventes una línea/);
+    });
+
+    it('prohíbe el markdown que Instagram no muestra y no lo usa en el ejemplo', () => {
+      expect(prompt).to.match(/Instagram no muestra markdown: nada de \*\* ni __ ni # ni tablas/);
+      expect(prompt).to.not.match(/Texto plano/);
+      // El ejemplo de formato no puede usar markdown ni guiones de lista.
+      const ejemplo = prompt.split('Ejemplo de formato')[1].split('Poné solo las líneas')[0];
+      expect(ejemplo).to.not.match(/\*\*|__|^\s*[-*] /m);
+    });
+
     it('no incluye el resumen interno del negocio ni datos privados', () => {
       expect(prompt).to.not.match(/Resumen del negocio|perfilNegocio|facturaci[oó]n del mes|saldo/i);
     });
