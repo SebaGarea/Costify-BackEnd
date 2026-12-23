@@ -100,6 +100,12 @@ describe('asistentePublico.service (bot de ventas)', () => {
       expect(ejemplo).to.not.match(/\*\*|__|^\s*[-*] /m);
     });
 
+    it('si la búsqueda trae hayMas, el bot pregunta qué tipo busca en vez de listar todo', () => {
+      expect(prompt).to.match(/hayMas: true/);
+      expect(prompt).to.match(/preguntale cuál busca/);
+      expect(prompt).to.match(/masDelMismoTipo/);
+    });
+
     it('no incluye el resumen interno del negocio ni datos privados', () => {
       expect(prompt).to.not.match(/Resumen del negocio|perfilNegocio|facturaci[oó]n del mes|saldo/i);
     });
