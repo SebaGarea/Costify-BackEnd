@@ -162,6 +162,13 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
     return conversacion;
   },
 
+  /** El bot anota una duda que no pudo resolver con los datos cargados, sin derivar ni avisar. Guarda las últimas 20. */
+  async anotarPregunta(conversacionId, { pregunta } = {}) {
+    const texto = recortar(pregunta, MAX_PREGUNTA_PENDIENTE);
+    if (!texto) return null;
+    return dao.actualizar(conversacionId, { $push: { preguntasPendientes: { $each: [texto], $slice: -MAX_PREGUNTAS_PENDIENTES } } });
+  },
+
   /** Botón "Devolver al bot" (A8). */
   async devolverAlBot(conversacionId) {
     return dao.actualizar(conversacionId, {
@@ -224,6 +231,9 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
   listar: (filtros) => dao.listar(filtros),
   ultimosMensajes: (id, limite) => dao.ultimosMensajes(id, limite),
 });
+
+const MAX_PREGUNTA_PENDIENTE = 300;
+const MAX_PREGUNTAS_PENDIENTES = 20;
 
 export const conversacionesService = crearConversacionesService();
 

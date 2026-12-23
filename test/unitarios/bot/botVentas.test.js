@@ -86,6 +86,26 @@ describe('botVentas.service (decide qué hace el bot)', () => {
     });
   });
 
+  describe('dudas pendientes', () => {
+    it('le da a la IA una forma de anotar la duda en la conversación, sin derivar', async () => {
+      conversaciones.anotarPregunta = sinon.stub().resolves();
+      let deps;
+      const bot = crearBotVentas({
+        conversaciones,
+        responder,
+        getInfoPublica: async () => INFO,
+        crearHerramientas: (d) => {
+          deps = d;
+          return herramientas;
+        },
+      });
+      await bot.procesarMensaje({ conversacion: CONV, mensaje: MSG });
+      await deps.onAnotarPregunta({ pregunta: '¿cómo se fija?' });
+      expect(conversaciones.anotarPregunta.calledOnceWith('c1', { pregunta: '¿cómo se fija?' })).to.equal(true);
+      expect(conversaciones.derivar.called).to.equal(false);
+    });
+  });
+
   describe('reacciones, emojis y menciones', () => {
     const msg = (extra) => ({ ...MSG, ...extra });
 
