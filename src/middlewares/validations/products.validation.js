@@ -16,7 +16,7 @@ const validacionPlanilla = () =>
   body("planillaCosto").optional({ values: "null" }).isMongoId().withMessage("La plantilla de costos no es válida");
 
 export const MAX_DIAS_BOT = 365;
-export const MAX_DESCRIPCION_BOT = 1000;
+export const MAX_DESCRIPCION_BOT = 2000;
 export const MAX_VARIANTE = 50;
 
 // El FormData del front manda "" en los campos que quedaron vacíos.

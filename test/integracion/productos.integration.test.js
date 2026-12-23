@@ -241,7 +241,7 @@ describe("Integración - Productos API", () => {
     it("POST rechaza una variante o descripción demasiado larga", async () => {
       const res = await altaBase(request(app).post("/api/productos"))
         .field("variante", "x".repeat(51))
-        .field("descripcionBot", "x".repeat(1001));
+        .field("descripcionBot", "x".repeat(2001));
 
       expect(res.status).to.equal(400);
       expect(res.body.errores.map((e) => e.path)).to.have.members(["variante", "descripcionBot"]);
