@@ -161,6 +161,65 @@ describe('herramientasPublicas.service (bot de ventas)', () => {
     });
   });
 
+  describe('buscarProductos con muchas coincidencias', () => {
+    // 14 "mesa" como en producción: la Nord y la Maya (catálogo "mesa") más 12 de otros tipos.
+    const otras = Array.from({ length: 12 }, (_, i) => ({
+      _id: `64b0000000000000000001${String(i).padStart(2, '0')}`,
+      nombre: `Mesa de Arrime ${i}`,
+      modelo: `arrime ${i}`,
+      variante: '',
+      catalogo: 'mesa de arrime',
+    }));
+    const NORD = { _id: '64b0000000000000000009aa', nombre: 'Mesa Guayubira Nord', modelo: 'nord', variante: '', catalogo: 'mesa' };
+    const MAYA = { _id: '64b0000000000000000009bb', nombre: 'Mesa Peteribi Maia', modelo: 'peteribi maia', variante: '', catalogo: 'mesa' };
+    const TODAS = [...otras, NORD, MAYA];
+    const conCosto = (p) => producto({ ...p, stock: 0 });
+
+    const buscarMesa = async (texto = 'mesa') => {
+      dao.listarParaBusqueda.resolves(TODAS);
+      dao.buscarPublicos.callsFake(async (filtro) => TODAS.filter((p) => filtro._id.$in.includes(String(p._id))).map(conCosto));
+      return crearHerramientasPublicas({ dao }).executeTool('buscarProductos', { texto });
+    };
+
+    it('regresión: "mesa" incluye a la Maya y avisa hayMas y total para que el bot pregunte qué tipo busca', async () => {
+      const r = await buscarMesa();
+      const nombres = r.productos.map((p) => p.nombre);
+      expect(nombres.slice(0, 2)).to.deep.equal(['Mesa Guayubira Nord', 'Mesa Peteribi Maia']);
+      expect(r.hayMas).to.equal(true);
+      expect(r.total).to.equal(14);
+      expect(r.cantidad).to.equal(3); // Nord, Maya y un representante de arrime
+      expect(r.indicacion).to.match(/preguntale cuál busca/);
+    });
+
+    it('el representante de cada tipo trae masDelMismoTipo y los demás no', async () => {
+      const r = await buscarMesa();
+      const arrime = r.productos.find((p) => /Arrime/.test(p.nombre));
+      expect(arrime.masDelMismoTipo).to.equal(11);
+      expect(r.productos.filter((p) => 'masDelMismoTipo' in p)).to.have.length(1);
+    });
+
+    it('nunca expone costos aunque se agrupe', async () => {
+      const r = await buscarMesa();
+      for (const p of r.productos) expect(Object.keys(p).filter((k) => !CAMPOS_PRODUCTO_PUBLICO.includes(k) && k !== 'masDelMismoTipo')).to.deep.equal([]);
+      expect(JSON.stringify(r)).to.not.match(/costoTotal|ganancia|planillaCosto/);
+    });
+
+    it('pidiendo un tipo concreto devuelve todas sus opciones y no avisa hayMas', async () => {
+      const r = await buscarMesa('mesa de arrime');
+      expect(r.cantidad).to.equal(12);
+      expect(r.hayMas).to.equal(undefined);
+      expect(r.productos.some((p) => 'masDelMismoTipo' in p)).to.equal(false);
+    });
+
+    it('con pocas coincidencias el resultado no cambia (sin hayMas ni total)', async () => {
+      dao.listarParaBusqueda.resolves([NORD, MAYA]);
+      dao.buscarPublicos.callsFake(async (filtro) => [NORD, MAYA].filter((p) => filtro._id.$in.includes(String(p._id))).map(conCosto));
+      const r = await crearHerramientasPublicas({ dao }).executeTool('buscarProductos', { texto: 'mesa' });
+      expect(r.cantidad).to.equal(2);
+      expect(r).to.not.have.any.keys('hayMas', 'total');
+    });
+  });
+
   describe('enviarFotoProducto', () => {
     const FOTO = 'https://res.cloudinary.com/demo/image/upload/v1/kiri.jpg';
 

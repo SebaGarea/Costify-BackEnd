@@ -127,12 +127,29 @@ export const textoBuscable = (producto = {}) => {
 
 const claveFamilia = (p) => normalizar(p.modelo || p.nombre).replace(/ /g, "");
 
+// "Tipo" de producto para agrupar cuando hay demasiados resultados: su catálogo ("mesa de arrime", "mesa elevable").
+const claveCatalogo = (p) => normalizar(p.catalogo || p.nombre).replace(/ /g, "");
+
+/** Palabras del catálogo de un producto, sin las vacías y en singular ("Mesa de arrime" → mesa, arrime). */
+const palabrasCatalogo = (p) =>
+  normalizar(p.catalogo)
+    .split(" ")
+    .filter((w) => w && !PALABRAS_VACIAS.has(w))
+    .map(singular);
+
+/** ¿El catálogo del producto es justamente lo que se buscó? ("mesa" ↔ catálogo "mesa", pero no "mesa de arrime"). */
+const catalogoEsLoBuscado = (producto, palabras) => {
+  const cat = palabrasCatalogo(producto);
+  return cat.length > 0 && cat.length === palabras.length && cat.every((w) => palabras.includes(w));
+};
+
 /**
  * Busca en una lista liviana de productos ({_id, nombre, modelo, variante, catalogo, variantes}).
  * - Si algún producto coincide con todas las palabras: devuelve esos, mejores primero.
  * - Si no, y hay coincidencia con parte de las palabras: devuelve esos y TODA su familia (mismo modelo),
  *   para que el cliente elija la variante, y marca `parcial` con las palabras que no encontró.
- * @returns {null | {ids: string[], parcial: boolean, noEncontrado: string[]}}  null = no había nada que buscar
+ * - Más coincidencias que `max`: se agrupan por tipo (catálogo) y se avisa con `hayMas`/`total`/`masDelMismoTipo`.
+ * @returns {null | {ids: string[], parcial: boolean, noEncontrado: string[], total: number, hayMas: boolean, masDelMismoTipo: Object<string, number>}}  null = no había nada que buscar
  */
 export const buscarEnCatalogo = (texto, productos = [], { max = 12 } = {}) => {
   const palabras = palabrasDeBusqueda(texto);
@@ -144,28 +161,78 @@ export const buscarEnCatalogo = (texto, productos = [], { max = 12 } = {}) => {
     const coinciden = sims.map((s) => s >= UMBRAL_COINCIDENCIA);
     return {
       producto,
+      delCatalogo: catalogoEsLoBuscado(producto, palabras),
       coinciden,
       cantidad: coinciden.filter(Boolean).length,
       puntaje: sims.reduce((acc, s) => acc + (s >= UMBRAL_COINCIDENCIA ? s : 0), 0),
     };
   });
 
+  // Mejor coincidencia primero; con el mismo puntaje, primero los del catálogo que se buscó y recién después el nombre.
   const ordenar = (lista) =>
     [...lista].sort(
-      (a, b) => b.puntaje - a.puntaje || String(a.producto.nombre).localeCompare(String(b.producto.nombre), "es")
+      (a, b) =>
+        b.puntaje - a.puntaje ||
+        Number(b.delCatalogo) - Number(a.delCatalogo) ||
+        String(a.producto.nombre).localeCompare(String(b.producto.nombre), "es")
     );
   const aIds = (lista) => lista.slice(0, max).map((e) => String(e.producto._id));
 
+  // Cuando hay más coincidencias que lugares, se agrupan por tipo (catálogo): un representante por tipo, con cuántos
+  // más hay de ese tipo. Los del catálogo buscado nunca se agrupan: son justo lo que pidió el cliente.
+  const agruparPorTipo = (lista) => {
+    const porTipo = new Map();
+    const salida = [];
+    for (const e of lista) {
+      if (e.delCatalogo) {
+        salida.push({ e, mas: 0 });
+        continue;
+      }
+      const grupo = porTipo.get(claveCatalogo(e.producto));
+      if (grupo) grupo.mas += 1;
+      else {
+        const nuevo = { e, mas: 0 };
+        porTipo.set(claveCatalogo(e.producto), nuevo);
+        salida.push(nuevo);
+      }
+    }
+    return salida;
+  };
+
   const completos = evaluados.filter((e) => e.cantidad === palabras.length);
-  if (completos.length) return { ids: aIds(ordenar(completos)), parcial: false, noEncontrado: [] };
+  if (completos.length) {
+    const ordenados = ordenar(completos);
+    if (ordenados.length <= max) {
+      return { ids: aIds(ordenados), parcial: false, noEncontrado: [], total: ordenados.length, hayMas: false, masDelMismoTipo: {} };
+    }
+    const visibles = agruparPorTipo(ordenados).slice(0, max);
+    return {
+      ids: visibles.map((g) => String(g.e.producto._id)),
+      parcial: false,
+      noEncontrado: [],
+      total: ordenados.length,
+      hayMas: true,
+      masDelMismoTipo: Object.fromEntries(visibles.filter((g) => g.mas > 0).map((g) => [String(g.e.producto._id), g.mas])),
+    };
+  }
 
   const mejor = Math.max(0, ...evaluados.map((e) => e.cantidad));
   // Una sola palabra sin coincidencia, o menos de la mitad de las palabras: no hay nada razonable que ofrecer.
-  if (mejor < 1 || mejor < Math.ceil(palabras.length / 2)) return { ids: [], parcial: false, noEncontrado: palabras };
+  if (mejor < 1 || mejor < Math.ceil(palabras.length / 2)) {
+    return { ids: [], parcial: false, noEncontrado: palabras, total: 0, hayMas: false, masDelMismoTipo: {} };
+  }
 
   const cercanos = evaluados.filter((e) => e.cantidad === mejor);
   const familias = new Set(cercanos.map((e) => claveFamilia(e.producto)));
   const familia = evaluados.filter((e) => !cercanos.includes(e) && familias.has(claveFamilia(e.producto)));
   const noEncontrado = palabras.filter((_, i) => !cercanos.some((e) => e.coinciden[i]));
-  return { ids: aIds([...ordenar(cercanos), ...ordenar(familia)]), parcial: true, noEncontrado };
+  const candidatos = [...ordenar(cercanos), ...ordenar(familia)];
+  return {
+    ids: aIds(candidatos),
+    parcial: true,
+    noEncontrado,
+    total: candidatos.length,
+    hayMas: candidatos.length > max,
+    masDelMismoTipo: {},
+  };
 };

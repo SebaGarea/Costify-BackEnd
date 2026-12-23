@@ -126,12 +126,30 @@ export const crearHerramientasPublicas = ({
       const orden = new Map(encontrados.ids.map((id, i) => [id, i]));
       productos.sort((x, y) => orden.get(String(x._id)) - orden.get(String(y._id)));
       const resultados = await Promise.all(productos.map(aPublico));
+      // Si se agrupó, cada representante dice cuántos productos más hay de su mismo tipo.
+      resultados.forEach((r, i) => {
+        const mas = encontrados.masDelMismoTipo?.[String(productos[i]._id)];
+        if (mas) r.masDelMismoTipo = mas;
+      });
       const respuesta = { cantidad: resultados.length, productos: resultados };
+      if (encontrados.hayMas) {
+        respuesta.hayMas = true;
+        respuesta.total = encontrados.total;
+        const agrupado = Object.keys(encontrados.masDelMismoTipo ?? {}).length > 0;
+        respuesta.indicacion =
+          `Hay ${encontrados.total} productos que coinciden y acá ves solo una parte` +
+          (agrupado ? " (agrupados por tipo; masDelMismoTipo dice cuántos más hay de cada uno)" : "") +
+          ". No los listes todos: nombrale al cliente los tipos o modelos que ves y preguntale cuál busca; cuando elija, volvé a buscar con ese nombre.";
+      }
       if (encontrados.parcial) {
         respuesta.parcial = true;
         respuesta.noEncontrado = encontrados.noEncontrado;
-        respuesta.indicacion =
-          "No hay una coincidencia exacta con todo lo que pidió el cliente. Mostrale estas opciones con su precio para que elija.";
+        respuesta.indicacion = [
+          respuesta.indicacion,
+          "No hay una coincidencia exacta con todo lo que pidió el cliente. Mostrale estas opciones con su precio para que elija.",
+        ]
+          .filter(Boolean)
+          .join(" ");
       }
       return respuesta;
     },

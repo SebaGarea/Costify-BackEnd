@@ -63,7 +63,7 @@ describe('busquedaCatalogo (búsqueda tolerante del bot)', () => {
       'kirikan maderas duras',
     ]) {
       it(`"${consulta}" va directo a esa variante`, () => {
-        expect(buscarEnCatalogo(consulta, P)).to.deep.equal({ ids: ['k1'], parcial: false, noEncontrado: [] });
+        expect(buscarEnCatalogo(consulta, P)).to.deep.include({ ids: ['k1'], parcial: false, noEncontrado: [], total: 1, hayMas: false });
       });
     }
 
@@ -90,7 +90,7 @@ describe('busquedaCatalogo (búsqueda tolerante del bot)', () => {
     });
 
     it('sin nada razonable que ofrecer devuelve vacío', () => {
-      expect(buscarEnCatalogo('zzzzzz', P)).to.deep.equal({ ids: [], parcial: false, noEncontrado: ['zzzzzz'] });
+      expect(buscarEnCatalogo('zzzzzz', P)).to.deep.include({ ids: [], parcial: false, noEncontrado: ['zzzzzz'], total: 0, hayMas: false });
       expect(buscarEnCatalogo('xxxx yyyy zzzz', P).ids).to.deep.equal([]);
     });
 
@@ -126,6 +126,80 @@ describe('busquedaCatalogo (búsqueda tolerante del bot)', () => {
     it('respeta el máximo de resultados', () => {
       const muchos = Array.from({ length: 30 }, (_, i) => ({ _id: `m${i}`, nombre: 'Mesa', modelo: 'mesa', variante: `v${i}`, catalogo: 'mesas' }));
       expect(buscarEnCatalogo('mesa', muchos, { max: 12 }).ids).to.have.length(12);
+    });
+  });
+
+  describe('muchas coincidencias: agrupar por tipo y avisar que hay más', () => {
+    // Réplica reducida del catálogo real: 14 productos con "mesa"; la Nord y la Maya son del catálogo "mesa".
+    const mesa = (id, nombre, catalogo, modelo = nombre) => ({ _id: id, nombre, modelo, variante: '', catalogo });
+    const MESAS = [
+      ...['50', '60', '70'].flatMap((n) => [
+        mesa(`arrime${n}`, `Mesa de Arrime ${n}`, 'mesa de arrime', 'paraiso'),
+        mesa(`arrime${n}p`, `Mesa de Arrime ${n}  Pino`, 'mesa de arrime', `mesa de arrime ${n} pino`),
+      ]),
+      mesa('bankok', 'Mesa Elevable Bankok Paraiso', 'mesa elevable'),
+      mesa('kiri1', 'Mesa Elevable Kiri-Khan Eucalipto', 'mesa elevable', 'kiri-khan eucalipto'),
+      mesa('kiri2', 'Mesa Elevable Kiri-Khan Eucalipto 30mm', 'mesa elevable', 'kiti khan 30mm'),
+      mesa('kiri3', 'Mesa Elevable Kiri-Khan Mezcla Duras', 'mesa elevable', 'kiri-khan mezcla dura'),
+      mesa('kiri4', 'Mesa Elevable Kiri-Khan Paraiso Enchapdo', 'mesa elevable', 'kiri-khan paraiso enchapado'),
+      mesa('nord', 'Mesa Guayubira Nord', 'mesa', 'nord guayubira'),
+      mesa('maya', 'Mesa Peteribi Maia', 'mesa', 'peteribi maia'),
+      mesa('kubik', 'Mesa Ratona Kubik', 'mesa ratona', 'kubik'),
+      { _id: 'silla', nombre: 'Silla Nórdica', modelo: 'nordica', variante: 'roble', catalogo: 'sillas' },
+    ];
+
+    it('regresión: buscar "mesa" ya no deja afuera a la Maya (antes quedaba fuera de los 12 por orden alfabético)', () => {
+      const r = buscarEnCatalogo('mesa', MESAS, { max: 12 });
+      expect(r.ids).to.include.members(['nord', 'maya']);
+      expect(r.total).to.equal(14);
+      expect(r.hayMas).to.equal(true);
+    });
+
+    it('los productos del catálogo buscado van primero y nunca se agrupan entre sí', () => {
+      expect(buscarEnCatalogo('mesa', MESAS, { max: 12 }).ids.slice(0, 2)).to.deep.equal(['nord', 'maya']);
+      // También con un tope chico: entran los del catálogo buscado antes que cualquier otro tipo.
+      expect(buscarEnCatalogo('mesa', MESAS, { max: 2 }).ids).to.deep.equal(['nord', 'maya']);
+    });
+
+    it('un representante por tipo y cuántos más hay de ese tipo', () => {
+      const r = buscarEnCatalogo('mesa', MESAS, { max: 12 });
+      expect(r.ids).to.have.length(5); // nord, maya + arrime + elevable + ratona
+      expect(r.ids.filter((id) => id.startsWith('arrime'))).to.have.length(1);
+      expect(r.ids.filter((id) => id.startsWith('kiri') || id === 'bankok')).to.have.length(1);
+      const arrime = r.ids.find((id) => id.startsWith('arrime'));
+      const elevable = r.ids.find((id) => id.startsWith('kiri') || id === 'bankok');
+      expect(r.masDelMismoTipo).to.deep.equal({ [arrime]: 5, [elevable]: 4 });
+      expect(r.ids).to.include('kubik');
+    });
+
+    it('si todo entra no se agrupa ni se avisa: se devuelven todos', () => {
+      const r = buscarEnCatalogo('mesa', MESAS, { max: 20 });
+      expect(r.ids).to.have.length(14);
+      expect(r.hayMas).to.equal(false);
+      expect(r.masDelMismoTipo).to.deep.equal({});
+      expect(r.ids.slice(0, 2)).to.deep.equal(['nord', 'maya']);
+    });
+
+    it('al pedir un tipo concreto devuelve todas sus opciones, sin agrupar', () => {
+      const r = buscarEnCatalogo('mesa de arrime', MESAS, { max: 12 });
+      expect(r.ids).to.have.length(6);
+      expect(r.hayMas).to.equal(false);
+      expect(buscarEnCatalogo('mesa maya', MESAS).ids).to.deep.equal(['maya']);
+    });
+
+    it('el desempate por catálogo también ordena cuando hay pocas coincidencias', () => {
+      // "mesa" vs catálogo "mesa ratona": el catálogo "mesa" gana el empate aunque su nombre vaya después.
+      const lista = [mesa('a', 'Mesa Alfa', 'mesa ratona'), mesa('z', 'Mesa Zeta', 'mesa')];
+      expect(buscarEnCatalogo('mesa', lista).ids).to.deep.equal(['z', 'a']);
+    });
+
+    it('con coincidencia parcial avisa si cortó la lista (total y hayMas)', () => {
+      const muchos = Array.from({ length: 5 }, (_, i) => ({ _id: `m${i}`, nombre: `Mesa Roble ${i}`, modelo: 'roble', variante: `v${i}`, catalogo: 'mesas' }));
+      const r = buscarEnCatalogo('mesa kirikan roble', muchos, { max: 3 });
+      expect(r.parcial).to.equal(true);
+      expect(r.ids).to.have.length(3);
+      expect(r.total).to.equal(5);
+      expect(r.hayMas).to.equal(true);
     });
   });
 });
