@@ -42,6 +42,21 @@ export class ConversacionDAOMongo {
     return ConversacionModel.find(filtro).sort({ ultimaActividad: -1 }).limit(limite).lean();
   }
 
+  /** Conversaciones en manos de una persona, las más viejas primero (barrido de vuelta al bot). */
+  static async listarHumanas(limite = 500) {
+    return ConversacionModel.find({ estado: "humano" }).sort({ derivadaEn: 1 }).limit(limite).lean();
+  }
+
+  /** Devuelve varias conversaciones al bot de una vez. Solo toca las que siguen en "humano". */
+  static async devolverAlBotVarias(ids) {
+    if (!ids?.length) return 0;
+    const r = await ConversacionModel.updateMany(
+      { _id: { $in: ids }, estado: "humano" },
+      { $set: { estado: "bot", motivoDerivacion: null, resumen: "", derivadaEn: null } }
+    );
+    return r.modifiedCount ?? 0;
+  }
+
   /** Guarda un mensaje. Si el metaMessageId ya existe (webhook repetido), devuelve null. */
   static async guardarMensaje(data) {
     try {

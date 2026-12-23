@@ -117,11 +117,11 @@ describe("Integración (Mongo real) - conversaciones del bot", function () {
     expect(await svc.registrarRespuestaHumana(eco)).to.deep.equal({ duplicado: true });
   });
 
-  it("una derivada vuelve sola al bot cuando escribe el cliente después de 12 h sin actividad humana", async () => {
+  it("una derivada vuelve sola al bot cuando escribe el cliente después de 24 h sin actividad humana", async () => {
     const { conversacion } = await svc.registrarEntrante(entrante({ clienteId: "ig-6" }));
     await ConversacionModel.updateOne(
       { _id: conversacion._id },
-      { $set: { estado: "humano", motivoDerivacion: "compra", derivadaEn: new Date(Date.now() - 13 * HORA) } }
+      { $set: { estado: "humano", motivoDerivacion: "compra", derivadaEn: new Date(Date.now() - 25 * HORA) } }
     );
 
     const r = await svc.registrarEntrante(entrante({ clienteId: "ig-6", texto: "¿Siguen ahí?" }));
@@ -131,6 +131,31 @@ describe("Integración (Mongo real) - conversaciones del bot", function () {
     await svc.derivar(conversacion._id, { motivo: "compra", resumen: "quiere señar" });
     const r2 = await svc.registrarEntrante(entrante({ clienteId: "ig-6", texto: "¿Y?" }));
     expect(r2.conversacion.estado).to.equal("humano");
+  });
+
+  it("el barrido devuelve al bot solo las de más de 24 h sin que nadie responda a mano", async () => {
+    const crear = async (clienteId, set) => {
+      const { conversacion } = await svc.registrarEntrante(entrante({ clienteId }));
+      await ConversacionModel.updateOne({ _id: conversacion._id }, { $set: { estado: "humano", motivoDerivacion: "compra", resumen: "x", ...set } });
+      return conversacion._id;
+    };
+    const vieja = await crear("ig-b1", { derivadaEn: new Date(Date.now() - 30 * HORA) });
+    const reciente = await crear("ig-b2", { derivadaEn: new Date(Date.now() - 5 * HORA) });
+    const atendida = await crear("ig-b3", {
+      derivadaEn: new Date(Date.now() - 40 * HORA),
+      ultimaRespuestaHumana: new Date(Date.now() - 2 * HORA),
+    });
+
+    const r = await svc.devolverVencidasAlBot();
+    expect(r.devueltas).to.be.greaterThanOrEqual(1);
+
+    expect(await svc.getById(vieja)).to.include({ estado: "bot", motivoDerivacion: null, resumen: "" });
+    expect((await svc.getById(vieja)).derivadaEn).to.equal(null);
+    expect((await svc.getById(reciente)).estado).to.equal("humano");
+    expect((await svc.getById(atendida)).estado).to.equal("humano");
+
+    // Segunda pasada: ya no queda nada vencido entre las creadas acá.
+    expect((await svc.devolverVencidasAlBot()).devueltas).to.equal(0);
   });
 
   it("listar: más recientes primero, filtrando por estado", async () => {

@@ -25,6 +25,7 @@ import {
 import { errorHandler } from "./middlewares/error.handler.js";
 import logger from "./config/logger.js";
 import { mercadoPagoService } from "./services/mercadopago.service.js";
+import { iniciarBarridoVueltaAlBot } from "./services/conversaciones.service.js";
 import { avisarSiSecretoDebil } from "./services/authTokens.service.js";
 
 const app = express();
@@ -91,6 +92,9 @@ export const startServer = async () => {
 
     // Importa los movimientos de Mercado Pago a la Caja (solo si hay token).
     mercadoPagoService.iniciarSincronizacionPeriodica();
+
+    // Devuelve al bot las conversaciones que una persona dejó sin responder (BOT_HORAS_VOLVER_AL_BOT, 24 h).
+    iniciarBarridoVueltaAlBot();
 
     return server;
   } catch (err) {

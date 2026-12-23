@@ -12,7 +12,8 @@ import logger from "../config/logger.js";
 
 const VENTANA_MS = 24 * 60 * 60 * 1000;
 const HORA_MS = 60 * 60 * 1000;
-const HORAS_VOLVER_AL_BOT_DEFAULT = 12;
+const HORAS_VOLVER_AL_BOT_DEFAULT = 24;
+const BARRIDO_INTERVALO_MS = 15 * 60 * 1000;
 
 const recortar = (texto, max) => String(texto ?? "").trim().slice(0, max);
 const aFecha = (f) => {
@@ -168,6 +169,22 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
     });
   },
 
+  /**
+   * Devuelve al bot las conversaciones en manos de una persona que llevan más de
+   * BOT_HORAS_VOLVER_AL_BOT horas (24 por defecto) sin que nadie responda a mano.
+   * Complementa la regla de registrarEntrante: acá el estado se actualiza aunque el cliente no escriba.
+   */
+  async devolverVencidasAlBot(ahora = new Date()) {
+    const horas = horasVolverAlBot();
+    if (!horas) return { devueltas: 0 };
+    const humanas = await dao.listarHumanas();
+    const ids = humanas.filter((c) => debeVolverAlBot(c, ahora, horas)).map((c) => c._id);
+    if (!ids.length) return { devueltas: 0 };
+    const devueltas = await dao.devolverAlBotVarias(ids);
+    logger.info("Bot de ventas: conversaciones devueltas solas al bot por falta de respuesta", { devueltas, horas });
+    return { devueltas };
+  },
+
   /** Historial para el asistente público: solo los últimos N mensajes. */
   async historialParaIA(conversacionId, limite = LIMITES_ASISTENTE_PUBLICO.mensajes) {
     return aHistorialIA(await dao.ultimosMensajes(conversacionId, limite));
@@ -182,3 +199,24 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
 });
 
 export const conversacionesService = crearConversacionesService();
+
+let temporizadorBarrido = null;
+
+/** Corre devolverVencidasAlBot cada 15 minutos (y una vez al arrancar). Nunca lanza. */
+export const iniciarBarridoVueltaAlBot = (service = conversacionesService, intervaloMs = BARRIDO_INTERVALO_MS) => {
+  if (temporizadorBarrido) return temporizadorBarrido;
+  const correr = () =>
+    service.devolverVencidasAlBot().catch((err) =>
+      logger.error("Bot de ventas: falló el barrido de vuelta al bot", { error: err.message })
+    );
+  setTimeout(correr, 60 * 1000).unref?.();
+  temporizadorBarrido = setInterval(correr, intervaloMs);
+  temporizadorBarrido.unref?.();
+  logger.info("Bot de ventas: barrido de vuelta al bot activado", { cadaMinutos: intervaloMs / 60000, horas: horasVolverAlBot() });
+  return temporizadorBarrido;
+};
+
+export const detenerBarridoVueltaAlBot = () => {
+  if (temporizadorBarrido) clearInterval(temporizadorBarrido);
+  temporizadorBarrido = null;
+};
