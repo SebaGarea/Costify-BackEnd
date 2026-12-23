@@ -52,7 +52,7 @@
  *                 minimum: 0
  *         descripcionBot:
  *           type: string
- *           maxLength: 1000
+ *           maxLength: 2000
  *           description: Texto para clientes del bot de ventas. Si está vacío se usa descripcion.
  *         diasEntregaConStock:
  *           type: integer
@@ -113,7 +113,7 @@
  *                 type: number
  *               descripcionBot:
  *                 type: string
- *                 maxLength: 1000
+ *                 maxLength: 2000
  *                 description: Texto para clientes del bot de ventas. Si está vacío se usa descripcion.
  *               diasEntregaConStock:
  *                 type: integer
@@ -291,7 +291,7 @@
  *                 type: number
  *               descripcionBot:
  *                 type: string
- *                 maxLength: 1000
+ *                 maxLength: 2000
  *                 description: Texto para clientes del bot de ventas. Si está vacío se usa descripcion.
  *               diasEntregaConStock:
  *                 type: integer
