@@ -119,4 +119,11 @@ describe("avisoDerivacion.service (aviso al dueño cuando el bot deriva)", () =>
     expect(r.enviado).to.equal(false);
     expect(r.error).to.include("AVISO_EMAIL_PARA");
   });
+
+  it("el aviso nombra al cliente por su nombre y @usuario (o por uno de los dos)", () => {
+    expect(armarAviso({ ...CONV, nombre: "Laura", usuario: "laura.p" }).quien).to.equal("Laura (@laura.p)");
+    expect(armarAviso({ ...CONV, nombre: "", usuario: "laura.p" }).quien).to.equal("@laura.p");
+    expect(armarAviso({ ...CONV, nombre: "Laura" }).quien).to.equal("Laura");
+    expect(armarAviso({ ...CONV, nombre: "" }).quien).to.equal("Un cliente");
+  });
 });

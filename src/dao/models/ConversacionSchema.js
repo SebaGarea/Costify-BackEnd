@@ -23,13 +23,14 @@ export const MOTIVOS_DERIVACION = [...MOTIVOS_DERIVACION_IA, ...MOTIVOS_DERIVACI
 export const ROLES_MENSAJE = ["cliente", "bot", "humano"];
 export const TIPOS_MENSAJE = ["texto", "imagen", "audio", "video", "sticker", "ubicacion", "otro"];
 
-export const LIMITES_CONVERSACION = { texto: 4000, resumen: 1000, nombre: 200 };
+export const LIMITES_CONVERSACION = { texto: 4000, resumen: 1000, nombre: 200, usuario: 100 };
 
 const ConversacionSchema = new Schema(
   {
     canal: { type: String, enum: CANALES_BOT, required: true },
     clienteId: { type: String, required: true, trim: true }, // número de WhatsApp o ID de Meta (IGSID / PSID)
     nombre: { type: String, trim: true, default: "", maxlength: LIMITES_CONVERSACION.nombre },
+    usuario: { type: String, trim: true, default: "", maxlength: LIMITES_CONVERSACION.usuario }, // @usuario de Instagram, sin la arroba
     estado: { type: String, enum: ESTADOS_CONVERSACION, default: "bot" },
     motivoDerivacion: { type: String, enum: [...MOTIVOS_DERIVACION, null], default: null },
     resumen: { type: String, default: "", maxlength: LIMITES_CONVERSACION.resumen },

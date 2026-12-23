@@ -18,6 +18,9 @@ const MAX_IDS_RECIENTES = 500;
 // así que el eco del bot se reconoce por cliente + tipo + contenido dentro de esta ventana.
 const VENTANA_ECO_MS_DEFAULT = 5 * 60 * 1000;
 const MAX_ENVIOS_PENDIENTES = 300;
+// Si Meta no da el perfil de un cliente, se vuelve a intentar como mucho una vez por hora.
+const REINTENTO_PERFIL_MS = 60 * 60 * 1000;
+const MAX_PERFILES_CONSULTADOS = 500;
 
 // Texto comparable: solo letras y números en minúscula (Meta puede cambiar espacios, saltos o comillas).
 const claveTexto = (texto) => {
@@ -30,6 +33,7 @@ export const crearCanalInstagram = ({
   bot = botVentas,
   enviar = instagram.enviarTexto,
   enviarImagen = instagram.enviarImagen,
+  obtenerPerfil = instagram.obtenerPerfil,
   aviso = avisoDerivacion,
   esperaEcoMs = ESPERA_ECO_MS_DEFAULT,
   ventanaEcoMs = VENTANA_ECO_MS_DEFAULT,
@@ -83,6 +87,25 @@ export const crearCanalInstagram = ({
   };
 
   // Avisa al dueño (WhatsApp o mail, según configuración; apagado por defecto). Nunca frena al bot.
+  // Nombre y @usuario del cliente: el webhook de Meta no los trae, se piden a la API (una vez, sin frenar la respuesta).
+  // Nunca lanza.
+  const consultasPerfil = new Map();
+  const completarPerfil = async (conversacion, { forzarPrueba = false } = {}) => {
+    try {
+      if (forzarPrueba || (conversacion.nombre && conversacion.usuario)) return;
+      const t = ahora();
+      const clave = String(conversacion.clienteId);
+      const previo = consultasPerfil.get(clave);
+      if (previo !== undefined && t - previo < REINTENTO_PERFIL_MS) return;
+      consultasPerfil.set(clave, t);
+      if (consultasPerfil.size > MAX_PERFILES_CONSULTADOS) consultasPerfil.delete(consultasPerfil.keys().next().value);
+      const perfil = await obtenerPerfil({ clienteId: conversacion.clienteId });
+      if (perfil) await conversaciones.actualizarPerfil(conversacion._id, perfil);
+    } catch (err) {
+      logger.warn("Instagram: no se pudo guardar el perfil del cliente", { error: err.message });
+    }
+  };
+
   const avisar = async (conversacionId, { forzarPrueba = false } = {}) => {
     // En el modo prueba no sale ningún aviso real.
     if (forzarPrueba) return;
@@ -168,15 +191,22 @@ export const crearCanalInstagram = ({
     });
     if (r.duplicado) return { decision: { accion: "nada", razon: "duplicado" } };
 
-    const decision = await bot.procesarMensaje({ conversacion: r.conversacion, mensaje: r.mensaje });
-    if (decision.accion === "nada" || !decision.texto) return { decision, conversacionId: r.conversacion._id };
-    const envio = await responder(r.conversacion, decision.texto, opciones);
-    if (envio.enviado && decision.accion === "responder" && decision.fotos?.length) {
-      envio.fotos = await enviarFotos(r.conversacion, decision.fotos, opciones);
+    // El perfil se pide en paralelo al bot; se espera al final para que el aviso ya lo tenga.
+    const perfil = completarPerfil(r.conversacion, opciones);
+    try {
+      const decision = await bot.procesarMensaje({ conversacion: r.conversacion, mensaje: r.mensaje });
+      if (decision.accion === "nada" || !decision.texto) return { decision, conversacionId: r.conversacion._id };
+      const envio = await responder(r.conversacion, decision.texto, opciones);
+      if (envio.enviado && decision.accion === "responder" && decision.fotos?.length) {
+        envio.fotos = await enviarFotos(r.conversacion, decision.fotos, opciones);
+      }
+      await perfil;
+      // Si el envío falló, responder ya derivó y avisó.
+      if (decision.accion === "derivar" && envio.motivo !== "error_envio") await avisar(r.conversacion._id, opciones);
+      return { decision, envio, conversacionId: r.conversacion._id };
+    } finally {
+      await perfil;
     }
-    // Si el envío falló, responder ya derivó y avisó.
-    if (decision.accion === "derivar" && envio.motivo !== "error_envio") await avisar(r.conversacion._id, opciones);
-    return { decision, envio, conversacionId: r.conversacion._id };
   };
 
   // Eco reconocido como del bot: se recuerda su mid para que un reintento del webhook también lo reconozca.

@@ -354,4 +354,83 @@ describe("canalInstagram.service (webhook → bot → envío)", () => {
     expect(r).to.have.length(1);
     expect(r[0].decision.accion).to.equal("responder");
   });
+
+  describe("nombre y usuario del cliente", () => {
+    const conPerfil = ({ perfil, conversacion } = {}) => {
+      const pedidos = [];
+      const actualizaciones = [];
+      if (conversacion) Object.assign(conv, conversacion);
+      conversaciones.actualizarPerfil = async (id, p) => actualizaciones.push({ id, ...p });
+      let t = 1_000_000;
+      const canal = crearCanalInstagram({
+        conversaciones,
+        bot: { procesarMensaje: async () => ({ accion: "responder", texto: "Sale $100.000" }) },
+        enviar: async () => ["mid-bot-1"],
+        obtenerPerfil: async (p) => {
+          pedidos.push(p.clienteId);
+          return typeof perfil === "function" ? perfil() : perfil;
+        },
+        aviso: { avisar: async () => {} },
+        esperaEcoMs: 0,
+        ahora: () => t,
+      });
+      return { canal, pedidos, actualizaciones, avanzar: (ms) => (t += ms) };
+    };
+
+    it("la primera vez que escribe, pide el perfil y lo guarda en la conversación", async () => {
+      const { canal, pedidos, actualizaciones } = conPerfil({ perfil: { nombre: "Laura", usuario: "laura.p" } });
+      const r = await canal.procesarEvento(entrante());
+      expect(r.envio.enviado).to.equal(true);
+      expect(pedidos).to.deep.equal(["C1"]);
+      expect(actualizaciones).to.deep.equal([{ id: "c1", nombre: "Laura", usuario: "laura.p" }]);
+    });
+
+    it("no lo pide si la conversación ya tiene nombre y usuario", async () => {
+      const { canal, pedidos } = conPerfil({ perfil: { nombre: "X", usuario: "x" }, conversacion: { nombre: "Laura", usuario: "laura.p" } });
+      await canal.procesarEvento(entrante());
+      expect(pedidos).to.have.length(0);
+    });
+
+    it("si Meta no lo da, no vuelve a pedirlo en cada mensaje: reintenta recién pasada una hora", async () => {
+      const { canal, pedidos, actualizaciones, avanzar } = conPerfil({ perfil: null });
+      await canal.procesarEvento(entrante({ metaMessageId: "a" }));
+      await canal.procesarEvento(entrante({ metaMessageId: "b" }));
+      expect(pedidos).to.have.length(1);
+      avanzar(61 * 60 * 1000);
+      await canal.procesarEvento(entrante({ metaMessageId: "c" }));
+      expect(pedidos).to.have.length(2);
+      expect(actualizaciones).to.have.length(0);
+    });
+
+    it("en modo prueba no pide nada, y un error al pedirlo no frena la respuesta", async () => {
+      const prueba = conPerfil({ perfil: { nombre: "X", usuario: "x" } });
+      await prueba.canal.procesarEvento(entrante(), { forzarPrueba: true });
+      expect(prueba.pedidos).to.have.length(0);
+
+      const roto = conPerfil({ perfil: () => { throw new Error("Meta caído"); } });
+      const r = await roto.canal.procesarEvento(entrante());
+      expect(r.envio.enviado).to.equal(true);
+      expect(roto.actualizaciones).to.have.length(0);
+    });
+
+    it("el aviso de derivación sale con el perfil ya guardado", async () => {
+      const orden = [];
+      conversaciones.actualizarPerfil = async () => orden.push("perfil");
+      conversaciones.getById = async () => {
+        orden.push("getById");
+        return conv;
+      };
+      const canalConAviso = crearCanalInstagram({
+        conversaciones,
+        bot: { procesarMensaje: async () => ({ accion: "derivar", texto: "Te paso con una persona" }) },
+        enviar: async () => ["mid-1"],
+        obtenerPerfil: async () => ({ nombre: "Laura", usuario: "laura.p" }),
+        aviso: { avisar: async () => orden.push("aviso") },
+        esperaEcoMs: 0,
+      });
+      await canalConAviso.procesarEvento(entrante());
+      expect(orden).to.include("perfil");
+      expect(orden.indexOf("perfil")).to.be.lessThan(orden.indexOf("aviso"));
+    });
+  });
 });
