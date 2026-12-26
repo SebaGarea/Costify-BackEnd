@@ -37,6 +37,10 @@ const ConversacionSchema = new Schema(
     derivadaEn: { type: Date, default: null },
     // Dudas del cliente que el bot no pudo contestar con los datos cargados (el bot sigue atendiendo; no se deriva).
     preguntasPendientes: { type: [String], default: [] },
+    // Último anuncio o historia desde el que escribió ("historia:<id>" | "anuncio:<id>") y si ya se le presentó el producto.
+    origenClave: { type: String, default: null },
+    origenEn: { type: Date, default: null },
+    origenPresentado: { type: Boolean, default: false },
     ultimaActividad: { type: Date, default: Date.now },
     ultimaRespuestaHumana: { type: Date, default: null },
     // Meta permite responder libremente hasta 24 h después del último mensaje del cliente.

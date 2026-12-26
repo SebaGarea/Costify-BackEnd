@@ -25,6 +25,11 @@ router.post("/instagram/webhook", botController.recibirWebhookInstagram);
 // Modo prueba: simula un mensaje entrante sin mandar nada a Meta.
 router.post("/instagram/prueba", ...soloAdmin, pruebaLimiter, botController.probarInstagram);
 
+// Anuncios e historias desde los que escriben, y el producto de cada uno.
+router.get("/origenes", ...soloAdmin, botController.listarOrigenes);
+router.put("/origenes/:id", ...soloAdmin, botController.asignarProductosOrigen);
+router.delete("/origenes/:id", ...soloAdmin, botController.eliminarOrigen);
+
 // Bandeja de conversaciones.
 router.get("/conversaciones", ...soloAdmin, botController.listarConversaciones);
 router.get("/conversaciones/:id", ...soloAdmin, botController.verConversacion);

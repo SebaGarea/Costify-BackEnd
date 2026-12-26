@@ -96,7 +96,7 @@ const recortarHistorial = (mensajes) => {
  * @param {string} [opts.nombreNegocio]
  * @returns {Promise<{ok:true, texto:string, herramientas:string[]} | {ok:false, motivo:'sin_mensajes'|'respuesta_vacia'|'error_ia', herramientas:string[]}>}
  */
-export const responderClientePublico = async ({ mensajes, tools = [], executeTool, nombreNegocio } = {}) => {
+export const responderClientePublico = async ({ mensajes, tools = [], executeTool, nombreNegocio, contexto } = {}) => {
   const herramientas = [];
   const historial = recortarHistorial(mensajes);
   if (!historial.some((m) => m.role === "user")) {
@@ -105,7 +105,9 @@ export const responderClientePublico = async ({ mensajes, tools = [], executeToo
 
   try {
     const texto = await streamChat({
-      system: SYSTEM_VENDEDOR(nombreNegocio || process.env.BOT_NOMBRE_NEGOCIO || NOMBRE_NEGOCIO_DEFAULT),
+      system:
+        SYSTEM_VENDEDOR(nombreNegocio || process.env.BOT_NOMBRE_NEGOCIO || NOMBRE_NEGOCIO_DEFAULT) +
+        (contexto ? `\n\nDE DÓNDE VIENE ESTE CLIENTE\n${contexto}` : ""),
       messages: historial,
       tools,
       executeTool,

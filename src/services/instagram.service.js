@@ -55,6 +55,29 @@ export const verificarFirma = (rawBody, header, secret = env("META_APP_SECRET"))
 import { esSoloEmoji } from "../utils/emoji.js";
 
 const TIPOS_ADJUNTO = { image: "imagen", audio: "audio", video: "video", ig_reel: "video", reel: "video" };
+// Adjuntos que sí son algo que mandó el cliente aunque no tengan tipo propio.
+const ADJUNTOS_DEL_CLIENTE = ["file", "share"];
+
+/**
+ * ¿Desde qué anuncio o historia escribe? Los anuncios de Instagram traen "referral" (source ADS) y las
+ * respuestas a historias "reply_to.story".
+ * @returns {{tipo:'anuncio'|'historia', id:string, titulo:string, imagenUrl:string|null} | null}
+ */
+export const origenDelMensaje = (ev) => {
+  const ref = ev?.message?.referral ?? ev?.referral;
+  if (ref?.source === "ADS" && ref.ad_id) {
+    const datos = ref.ads_context_data ?? {};
+    return {
+      tipo: "anuncio",
+      id: String(ref.ad_id),
+      titulo: String(datos.ad_title ?? "").trim(),
+      imagenUrl: datos.photo_url || datos.video_url || null,
+    };
+  }
+  const historia = ev?.message?.reply_to?.story;
+  if (historia?.id) return { tipo: "historia", id: String(historia.id), titulo: "", imagenUrl: historia.url || null };
+  return null;
+};
 
 /**
  * Payload de Meta → eventos. Ignora lo que no es un mensaje (leídos, reacciones, borrados).
@@ -99,6 +122,9 @@ export const parsearWebhook = (body) => {
       // Un emoji solo (reacción rápida) se deja tal cual: el bot lo reconoce y contesta con un corazón.
       else if (m.reply_to?.story && texto.trim() && !esSoloEmoji(texto)) texto = `[Respondió a una historia nuestra] ${texto.trim()}`;
       if (tipoMensaje === "texto" && !texto.trim()) continue;
+      const origen = eco ? null : origenDelMensaje(ev);
+      // Un adjunto desconocido y sin texto (por ejemplo la tarjeta del anuncio): se guarda, pero el bot no reacciona.
+      const sinContenido = tipoMensaje === "otro" && !texto.trim() && !ADJUNTOS_DEL_CLIENTE.includes(adjunto?.type);
 
       eventos.push({
         tipo: eco ? "eco" : "entrante",
@@ -108,6 +134,8 @@ export const parsearWebhook = (body) => {
         tipoMensaje,
         mediaUrl: adjunto?.payload?.url || null,
         fecha: ev.timestamp ? new Date(Number(ev.timestamp)) : new Date(),
+        ...(origen ? { origen } : {}),
+        ...(sinContenido ? { sinContenido: true, adjuntoTipo: String(adjunto?.type ?? "") } : {}),
       });
     }
   }

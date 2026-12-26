@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { canalInstagram } from "../services/canalInstagram.service.js";
 import { verificarSuscripcion, verificarFirma } from "../services/instagram.service.js";
 import { conversacionesService } from "../services/conversaciones.service.js";
+import { origenesBotService, MAX_PRODUCTOS_POR_ORIGEN } from "../services/origenesBot.service.js";
 import { ESTADOS_CONVERSACION } from "../dao/models/ConversacionSchema.js";
 import { CANALES_BOT } from "../dao/models/ConfiguracionSchema.js";
 import logger from "../config/logger.js";
@@ -20,6 +21,11 @@ const accion = (nombre, fn) => async (req, res, next) => {
 const errorHttp = (status, mensaje) => Object.assign(new Error(mensaje), { status });
 const idValido = (id) => {
   if (!mongoose.isValidObjectId(id)) throw errorHttp(400, "Id de conversación inválido");
+  return id;
+};
+
+const idOrigen = (id) => {
+  if (!mongoose.isValidObjectId(id)) throw errorHttp(400, "Id inválido");
   return id;
 };
 
@@ -78,6 +84,26 @@ export const botController = {
       conversacionId: r.conversacionId ?? null,
       historial: historial.map(({ rol, texto: t, fecha }) => ({ rol, texto: t, fecha })),
     };
+  }),
+
+  // ---- Anuncios e historias (solo admin) ----
+  listarOrigenes: accion("listarOrigenes", async () => origenesBotService.listar()),
+
+  asignarProductosOrigen: accion("asignarProductosOrigen", async (req) => {
+    const id = idOrigen(req.params.id);
+    const productos = req.body?.productos;
+    if (!Array.isArray(productos) || productos.length > MAX_PRODUCTOS_POR_ORIGEN || !productos.every((p) => mongoose.isValidObjectId(p))) {
+      throw errorHttp(400, `Mandá hasta ${MAX_PRODUCTOS_POR_ORIGEN} productos válidos`);
+    }
+    const o = await origenesBotService.asignarProductos(id, productos);
+    if (!o) throw errorHttp(404, "Anuncio o historia no encontrado");
+    return o;
+  }),
+
+  eliminarOrigen: accion("eliminarOrigen", async (req) => {
+    const o = await origenesBotService.eliminar(idOrigen(req.params.id));
+    if (!o) throw errorHttp(404, "Anuncio o historia no encontrado");
+    return { eliminado: true };
   }),
 
   // ---- Bandeja (solo admin) ----
