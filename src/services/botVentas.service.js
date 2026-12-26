@@ -67,7 +67,7 @@ export const TEXTO_LIMITE =
 
 // Cuánto vale el anuncio o la historia como contexto de la charla.
 const VIGENCIA_ORIGEN_MS = 48 * HORA_MS;
-const NOMBRE_ORIGEN = { anuncio: "un anuncio", historia: "una historia" };
+const NOMBRE_ORIGEN = { anuncio: "un anuncio nuestro", historia: "una historia nuestra" };
 
 export const crearBotVentas = ({
   conversaciones = conversacionesService,
@@ -93,7 +93,7 @@ export const crearBotVentas = ({
         const r = await herramientas.executeTool("verProducto", { id });
         if (r?.encontrado) productos.push(r.producto);
       }
-      const desde = `El cliente escribió desde ${NOMBRE_ORIGEN[origen.tipo]} nuestro${origen.tipo === "historia" ? "a" : ""}`;
+      const desde = `El cliente escribió desde ${NOMBRE_ORIGEN[origen.tipo]}`;
       if (!productos.length) {
         return origen.titulo
           ? { contexto: `${desde} titulado "${origen.titulo}". Buscá ese producto con buscarProductos y contestá sobre él.`, presentar: false }
