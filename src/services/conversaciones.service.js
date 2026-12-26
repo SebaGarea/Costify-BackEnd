@@ -78,7 +78,7 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
    * Mensaje que llega del cliente. Idempotente por metaMessageId: si Meta reenvía el
    * webhook, devuelve { duplicado: true } y no guarda nada.
    */
-  async registrarEntrante({ canal, clienteId, nombre, metaMessageId, texto, tipo = "texto", mediaUrl, fecha }) {
+  async registrarEntrante({ canal, clienteId, nombre, metaMessageId, texto, tipo = "texto", mediaUrl, fecha, origenClave }) {
     if (metaMessageId && (await dao.existeMensajeMeta(metaMessageId))) {
       return { duplicado: true };
     }
@@ -97,6 +97,7 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
     if (!mensaje) return { duplicado: true }; // carrera: otro webhook igual lo guardó recién
 
     const set = { ultimaActividad: cuando, ventana24hHasta: new Date(cuando.getTime() + VENTANA_MS) };
+    if (origenClave) Object.assign(set, { origenClave, origenEn: cuando, origenPresentado: false });
     // Si estaba derivada y pasó el tiempo sin actividad de una persona, vuelve sola al bot.
     if (debeVolverAlBot(conversacion, cuando)) {
       Object.assign(set, { estado: "bot", motivoDerivacion: null, resumen: "", derivadaEn: null });
@@ -167,6 +168,11 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
     const texto = recortar(pregunta, MAX_PREGUNTA_PENDIENTE);
     if (!texto) return null;
     return dao.actualizar(conversacionId, { $push: { preguntasPendientes: { $each: [texto], $slice: -MAX_PREGUNTAS_PENDIENTES } } });
+  },
+
+  /** El bot ya contó de qué producto habla el anuncio o historia: no se repiten las fotos. */
+  async marcarOrigenPresentado(conversacionId) {
+    return dao.actualizar(conversacionId, { $set: { origenPresentado: true } });
   },
 
   /** Botón "Devolver al bot" (A8). */

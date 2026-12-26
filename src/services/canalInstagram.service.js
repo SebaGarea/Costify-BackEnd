@@ -2,6 +2,7 @@ import { conversacionesService, dentroDeVentana } from "./conversaciones.service
 import { botVentas } from "./botVentas.service.js";
 import * as instagram from "./instagram.service.js";
 import { avisoDerivacion } from "./avisoDerivacion.service.js";
+import { origenesBotService } from "./origenesBot.service.js";
 import logger from "../config/logger.js";
 
 // Canal Instagram (A6): une el webhook de Meta con el bot y las conversaciones.
@@ -35,6 +36,7 @@ export const crearCanalInstagram = ({
   enviarImagen = instagram.enviarImagen,
   obtenerPerfil = instagram.obtenerPerfil,
   aviso = avisoDerivacion,
+  origenes = origenesBotService,
   esperaEcoMs = ESPERA_ECO_MS_DEFAULT,
   ventanaEcoMs = VENTANA_ECO_MS_DEFAULT,
   ahora = () => Date.now(),
@@ -179,6 +181,8 @@ export const crearCanalInstagram = ({
   };
 
   const procesarEntrante = async (ev, opciones = {}) => {
+    if (ev.origen) logger.info("Instagram: mensaje desde un anuncio o historia", { tipo: ev.origen.tipo, id: ev.origen.id });
+    const origenClave = ev.origen ? await origenes.registrar(ev.origen) : null;
     const r = await conversaciones.registrarEntrante({
       canal: CANAL,
       clienteId: ev.clienteId,
@@ -188,8 +192,13 @@ export const crearCanalInstagram = ({
       tipo: ev.tipoMensaje,
       mediaUrl: ev.mediaUrl,
       fecha: ev.fecha,
+      ...(origenClave ? { origenClave } : {}),
     });
     if (r.duplicado) return { decision: { accion: "nada", razon: "duplicado" } };
+    if (ev.sinContenido) {
+      logger.info("Instagram: adjunto sin contenido, el bot lo ignora", { adjuntoTipo: ev.adjuntoTipo, campos: ev.campos });
+      return { decision: { accion: "nada", razon: "adjunto_sin_contenido" }, conversacionId: r.conversacion._id };
+    }
 
     // El perfil se pide en paralelo al bot; se espera al final para que el aviso ya lo tenga.
     const perfil = completarPerfil(r.conversacion, opciones);

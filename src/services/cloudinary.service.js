@@ -94,3 +94,12 @@ export const deleteCloudinaryAssets = async (publicIds = []) => {
     }
   });
 };
+
+/** Copia a Cloudinary una imagen o video publicado en otro lado. Devuelve la URL propia o null. */
+export const copiarImagenExterna = async (url) => {
+  if (!/^https:\/\//i.test(String(url ?? '')) || !hasCloudinaryConfig()) {
+    return null;
+  }
+  const result = await cloudinary.uploader.upload(url, { folder: 'costify/origenes', resource_type: 'auto' });
+  return result.secure_url;
+};
