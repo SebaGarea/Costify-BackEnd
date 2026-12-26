@@ -55,6 +55,8 @@ export const verificarFirma = (rawBody, header, secret = env("META_APP_SECRET"))
 import { esSoloEmoji } from "../utils/emoji.js";
 
 const TIPOS_ADJUNTO = { image: "imagen", audio: "audio", video: "video", ig_reel: "video", reel: "video" };
+// Cuando Instagram no dice de qué anuncio es (solo llega la tarjeta vacía), se junta todo en este origen.
+export const ANUNCIO_SIN_IDENTIFICAR = "sin-identificar";
 // Adjuntos que sí son algo que mandó el cliente aunque no tengan tipo propio.
 const ADJUNTOS_DEL_CLIENTE = ["file", "share"];
 
@@ -122,9 +124,14 @@ export const parsearWebhook = (body) => {
       // Un emoji solo (reacción rápida) se deja tal cual: el bot lo reconoce y contesta con un corazón.
       else if (m.reply_to?.story && texto.trim() && !esSoloEmoji(texto)) texto = `[Respondió a una historia nuestra] ${texto.trim()}`;
       if (tipoMensaje === "texto" && !texto.trim()) continue;
-      const origen = eco ? null : origenDelMensaje(ev);
-      // Un adjunto desconocido y sin texto (por ejemplo la tarjeta del anuncio): se guarda, pero el bot no reacciona.
-      const sinContenido = tipoMensaje === "otro" && !texto.trim() && !ADJUNTOS_DEL_CLIENTE.includes(adjunto?.type);
+      // La tarjeta que acompaña a un anuncio llega como adjunto sin texto ni archivo: se guarda, pero el bot no
+      // reacciona (contesta el mensaje que viene atrás). Un archivo o publicación de verdad trae su link.
+      const url = adjunto?.payload?.url || null;
+      const sinContenido = tipoMensaje === "otro" && !texto.trim() && !(url && ADJUNTOS_DEL_CLIENTE.includes(adjunto?.type));
+      let origen = eco ? null : origenDelMensaje(ev);
+      if (!eco && !origen && sinContenido && !url) {
+        origen = { tipo: "anuncio", id: ANUNCIO_SIN_IDENTIFICAR, titulo: "", imagenUrl: null };
+      }
 
       eventos.push({
         tipo: eco ? "eco" : "entrante",
@@ -135,7 +142,10 @@ export const parsearWebhook = (body) => {
         mediaUrl: adjunto?.payload?.url || null,
         fecha: ev.timestamp ? new Date(Number(ev.timestamp)) : new Date(),
         ...(origen ? { origen } : {}),
-        ...(sinContenido ? { sinContenido: true, adjuntoTipo: String(adjunto?.type ?? "") } : {}),
+        // Solo los nombres de los campos, para saber qué manda Meta sin guardar contenido.
+        ...(sinContenido
+          ? { sinContenido: true, adjuntoTipo: String(adjunto?.type ?? ""), campos: [...Object.keys(m), ...Object.keys(adjunto?.payload ?? {})] }
+          : {}),
       });
     }
   }

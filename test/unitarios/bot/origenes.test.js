@@ -18,15 +18,24 @@ describe("Anuncios e historias", () => {
     expect(h.origen).to.include({ tipo: "historia", id: "s1" });
   });
 
-  it("un adjunto desconocido sin texto se marca sin contenido; un archivo no", () => {
+  it("la tarjeta del anuncio (sin texto ni link) no deriva y queda como anuncio; un archivo real no", () => {
     const [a, b] = parsearWebhook(
       wh([
         { sender: { id: "C1" }, message: { mid: "u1", attachments: [{ type: "template", payload: {} }] } },
-        { sender: { id: "C1" }, message: { mid: "u2", attachments: [{ type: "file", payload: {} }] } },
+        { sender: { id: "C1" }, message: { mid: "u2", attachments: [{ type: "file", payload: { url: "https://x/a.pdf" } }] } },
       ])
     );
     expect(a.sinContenido).to.equal(true);
+    expect(a.origen).to.include({ tipo: "anuncio", id: "sin-identificar" });
     expect(b.sinContenido).to.equal(undefined);
+    expect(b.origen).to.equal(undefined);
+  });
+
+  it("tarjeta vacía como archivo o publicación: tampoco deriva", () => {
+    for (const type of ["file", "share"]) {
+      const [e] = parsearWebhook(wh([{ sender: { id: "C1" }, message: { mid: "v1", attachments: [{ type }] } }]));
+      expect(e.sinContenido).to.equal(true);
+    }
   });
 
   const armar = (origen) => {

@@ -196,7 +196,7 @@ export const crearCanalInstagram = ({
     });
     if (r.duplicado) return { decision: { accion: "nada", razon: "duplicado" } };
     if (ev.sinContenido) {
-      logger.info("Instagram: adjunto sin contenido, el bot lo ignora", { adjuntoTipo: ev.adjuntoTipo });
+      logger.info("Instagram: adjunto sin contenido, el bot lo ignora", { adjuntoTipo: ev.adjuntoTipo, campos: ev.campos });
       return { decision: { accion: "nada", razon: "adjunto_sin_contenido" }, conversacionId: r.conversacion._id };
     }
 
