@@ -60,21 +60,29 @@ describe("Anuncios e historias", () => {
       origenes: { porClave: sinon.stub().resolves(origen) },
       ahora: () => AHORA,
     });
-    return { bot, responder, conversaciones };
+    return { bot, responder, conversaciones, executeTool };
   };
   const conv = (extra) => ({ _id: "c", canal: "instagram", clienteId: "C1", estado: "bot", origenClave: "historia:s1", origenEn: AHORA, ...extra });
   const mensaje = { tipo: "texto", texto: "Quiero más información" };
 
   it("con producto asignado contesta con sus datos y manda las fotos una sola vez", async () => {
-    const { bot, responder, conversaciones } = armar({ tipo: "historia", productos: ["p1"] });
+    const { bot, responder, conversaciones, executeTool } = armar({ tipo: "historia", productos: ["p1"] });
     const r = await bot.procesarMensaje({ conversacion: conv(), mensaje });
     expect(r.fotos).to.deep.equal(["https://x/p1.jpg"]);
     expect(responder.firstCall.args[0].contexto).to.include("410000");
+    expect(executeTool.calledWith("enviarFotoProducto", { id: "p1", todas: true })).to.equal(true);
     expect(conversaciones.marcarOrigenPresentado.calledOnce).to.equal(true);
 
     const otra = armar({ tipo: "historia", productos: ["p1"] });
     const r2 = await otra.bot.procesarMensaje({ conversacion: conv({ origenPresentado: true }), mensaje });
     expect(r2.fotos).to.equal(undefined);
+  });
+
+  it("con varios productos manda una foto de cada uno", async () => {
+    const { bot, executeTool } = armar({ tipo: "historia", productos: ["p1", "p2"] });
+    const r = await bot.procesarMensaje({ conversacion: conv(), mensaje });
+    expect(r.fotos).to.have.length(2);
+    expect(executeTool.calledWith("enviarFotoProducto", { id: "p2" })).to.equal(true);
   });
 
   it("sin producto asignado, o con el origen vencido, contesta como siempre", async () => {

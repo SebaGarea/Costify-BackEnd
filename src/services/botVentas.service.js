@@ -101,7 +101,9 @@ export const crearBotVentas = ({
       }
       const presentar = !origenPresentado;
       if (presentar) {
-        for (const p of productos) await herramientas.executeTool("enviarFotoProducto", { id: String(p.id) });
+        // Con un solo producto van todas sus fotos (por ejemplo, los otros colores de estructura); con varios, una de cada uno.
+        const todas = productos.length === 1 ? { todas: true } : {};
+        for (const p of productos) await herramientas.executeTool("enviarFotoProducto", { id: String(p.id), ...todas });
       }
       const contexto =
         `${desde} sobre ${productos.length > 1 ? "estos productos" : "este producto"} (datos actuales del catálogo): ${JSON.stringify(productos)}. ` +
