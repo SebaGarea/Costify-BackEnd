@@ -9,7 +9,7 @@ import {
 } from '../../../src/services/botVentas.service.js';
 
 const CONV = { _id: 'c1', canal: 'instagram', estado: 'bot' };
-const MSG = { rol: 'cliente', tipo: 'texto', texto: '¿Cuánto sale la mesa ratona?' };
+const MSG = { rol: 'cliente', tipo: 'texto', fecha: new Date('2026-12-23T10:00:00-03:00'), texto: '¿Cuánto sale la mesa ratona?' };
 const INFO = {
   infoPublica: { horarioAtencion: 'Lun a vie 9 a 18' },
   botActivo: true,
@@ -67,6 +67,7 @@ describe('botVentas.service (decide qué hace el bot)', () => {
     const args = responder.firstCall.args[0];
     expect(args.mensajes).to.deep.equal([{ role: 'user', content: MSG.texto }]);
     expect(args.tools).to.equal(herramientas.tools);
+    expect(conversaciones.historialParaIA.calledOnceWith('c1', { fecha: MSG.fecha })).to.equal(true);
     expect(conversaciones.derivar.called).to.equal(false);
   });
 

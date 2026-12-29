@@ -15,6 +15,10 @@ const HORA_MS = 60 * 60 * 1000;
 const HORAS_VOLVER_AL_BOT_DEFAULT = 24;
 const BARRIDO_INTERVALO_MS = 15 * 60 * 1000;
 
+// Argentina no tiene horario de verano: el día empieza siempre a las 00:00 -03:00 (el servidor corre en UTC).
+const diaArgentina = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+export const inicioDelDia = (fecha) => new Date(`${diaArgentina.format(aFecha(fecha))}T00:00:00-03:00`);
+
 const recortar = (texto, max) => String(texto ?? "").trim().slice(0, max);
 const aFecha = (f) => {
   const d = f ? new Date(f) : new Date();
@@ -225,9 +229,14 @@ export const crearConversacionesService = (dao = ConversacionDAOMongo) => ({
     return r;
   },
 
-  /** Historial para el asistente público: solo los últimos N mensajes. */
-  async historialParaIA(conversacionId, limite = LIMITES_ASISTENTE_PUBLICO.mensajes) {
-    return aHistorialIA(await dao.ultimosMensajes(conversacionId, limite));
+  /**
+   * Historial para el asistente público: la charla del día (hora argentina) del mensaje que se está
+   * contestando, con lo que respondieron el bot y las personas. `limite` es solo un tope de seguridad.
+   * @param {object} [opciones]
+   * @param {Date} [opciones.fecha] - fecha del mensaje que se contesta (default: ahora)
+   */
+  async historialParaIA(conversacionId, { fecha, limite = LIMITES_ASISTENTE_PUBLICO.mensajes } = {}) {
+    return aHistorialIA(await dao.ultimosMensajes(conversacionId, limite, inicioDelDia(fecha)));
   },
 
   /** Mensajes del cliente desde una fecha (límite por cliente, A9). */

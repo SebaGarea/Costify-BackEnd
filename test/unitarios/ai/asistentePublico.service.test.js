@@ -198,6 +198,16 @@ describe('asistentePublico.service (bot de ventas)', () => {
       expect(enviados[0].role).to.equal('user');
     });
 
+    it('si el negocio escribió primero en el día, ese mensaje no se pierde', async () => {
+      const llamadas = crearClienteFalso([respuesta('ok')]);
+
+      await responderClientePublico({
+        mensajes: [{ role: 'assistant', content: 'La Kiri-Khan sale $1' }, { role: 'user', content: 'dale' }],
+      });
+
+      expect(llamadas[0].messages.map((m) => m.content)).to.deep.equal(['[Inicio de la charla de hoy]', 'La Kiri-Khan sale $1', 'dale']);
+    });
+
     it('sin mensajes del cliente no llama a la IA', async () => {
       const llamadas = crearClienteFalso([]);
       for (const mensajes of [undefined, [], [{ role: 'user', content: '  ' }], [{ role: 'assistant', content: 'Hola' }]]) {
