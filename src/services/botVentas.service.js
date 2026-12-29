@@ -188,7 +188,7 @@ export const crearBotVentas = ({
         onDerivar: (d) => conversaciones.derivar(conversacion._id, d),
         onAnotarPregunta: (d) => conversaciones.anotarPregunta(conversacion._id, d),
       });
-      const historial = await conversaciones.historialParaIA(conversacion._id);
+      const historial = await conversaciones.historialParaIA(conversacion._id, { fecha: mensaje.fecha });
       const origen = await contextoDeOrigen(conversacion, herramientas);
       const r = await responder({
         mensajes: historial,

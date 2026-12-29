@@ -88,7 +88,18 @@ describe("Integración (Mongo real) - conversaciones del bot", function () {
       { role: "user", content: "m2" },
       { role: "user", content: "m3" },
     ]);
-    expect((await svc.historialParaIA(conversacion._id, 2)).map((m) => m.content)).to.deep.equal(["m2", "m3"]);
+    expect((await svc.historialParaIA(conversacion._id, { limite: 2 })).map((m) => m.content)).to.deep.equal(["m2", "m3"]);
+  });
+
+  it("historial para la IA: toda la charla del día (hora argentina), sin días anteriores", async () => {
+    const enviar = (texto, fecha) => svc.registrarEntrante(entrante({ clienteId: "ig-dia", texto, fecha: new Date(fecha) }));
+    await enviar("ayer", "2026-03-10T23:59:00-03:00");
+    const { conversacion } = await enviar("hoy 0", "2026-03-11T00:00:00-03:00");
+    for (let i = 1; i <= 25; i += 1) await enviar(`hoy ${i}`, `2026-03-11T10:${String(i).padStart(2, "0")}:00-03:00`);
+
+    // 23:30 en Argentina ya es el día siguiente en UTC: sigue siendo el mismo día.
+    const h = await svc.historialParaIA(conversacion._id, { fecha: new Date("2026-03-11T23:30:00-03:00") });
+    expect(h.map((m) => m.content)).to.deep.equal(Array.from({ length: 26 }, (_, i) => `hoy ${i}`));
   });
 
   it("derivarAHumano de las herramientas pasa la conversación a humano con motivo y resumen", async () => {

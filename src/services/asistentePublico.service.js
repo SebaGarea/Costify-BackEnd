@@ -10,9 +10,9 @@ import logger from "../config/logger.js";
 const DEFAULT_MODEL = "claude-haiku-5-5";
 const NOMBRE_NEGOCIO_DEFAULT = "El Portal Herrería";
 
-// Límites para acotar costo y abuso: un chat de venta no necesita más contexto que esto.
+// Límites para acotar costo y abuso. El historial es la charla del día; `mensajes` es un tope de seguridad.
 export const LIMITES_ASISTENTE_PUBLICO = {
-  mensajes: 20, // últimos N mensajes de la conversación
+  mensajes: 200,
   caracteresPorMensaje: 1500,
 };
 
@@ -73,15 +73,20 @@ CUÁNDO DERIVAR A UNA PERSONA (herramienta derivarAHumano), solo en estos casos
 - El cliente insiste: repite la misma pregunta o dice que tu respuesta no le sirvió, y ya intentaste resolverlo.
 Al derivar, avisale al cliente en una oración que una persona le va a responder a la brevedad.`;
 
+// Si lo primero del día lo escribió el negocio, se antepone esta marca: la API exige empezar por el
+// usuario y sin ella ese mensaje se descartaría.
+const MARCA_INICIO = { role: "user", content: "[Inicio de la charla de hoy]" };
+
 const recortarHistorial = (mensajes) => {
   const { mensajes: maxMensajes, caracteresPorMensaje } = LIMITES_ASISTENTE_PUBLICO;
-  return (Array.isArray(mensajes) ? mensajes : [])
+  const historial = (Array.isArray(mensajes) ? mensajes : [])
     .filter((m) => m && typeof m.content === "string" && m.content.trim())
     .slice(-maxMensajes)
     .map((m) => ({
       role: m.role === "assistant" ? "assistant" : "user",
       content: m.content.trim().slice(0, caracteresPorMensaje),
     }));
+  return historial[0]?.role === "assistant" ? [MARCA_INICIO, ...historial] : historial;
 };
 
 /**
@@ -100,7 +105,7 @@ const recortarHistorial = (mensajes) => {
 export const responderClientePublico = async ({ mensajes, tools = [], executeTool, nombreNegocio, contexto } = {}) => {
   const herramientas = [];
   const historial = recortarHistorial(mensajes);
-  if (!historial.some((m) => m.role === "user")) {
+  if (!historial.some((m) => m.role === "user" && m !== MARCA_INICIO)) {
     return { ok: false, motivo: "sin_mensajes", herramientas };
   }
 

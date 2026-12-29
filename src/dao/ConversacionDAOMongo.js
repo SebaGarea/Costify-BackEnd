@@ -85,9 +85,9 @@ export class ConversacionDAOMongo {
     return Boolean(await MensajeClienteModel.exists({ metaMessageId }));
   }
 
-  /** Últimos N mensajes, en orden cronológico. */
-  static async ultimosMensajes(conversacionId, limite = 20) {
-    const docs = await MensajeClienteModel.find({ conversacionId })
+  /** Últimos N mensajes, en orden cronológico. Con `desde`, solo los de esa fecha en adelante. */
+  static async ultimosMensajes(conversacionId, limite = 20, desde) {
+    const docs = await MensajeClienteModel.find({ conversacionId, ...(desde ? { fecha: { $gte: desde } } : {}) })
       .sort({ fecha: -1, _id: -1 })
       .limit(limite)
       .lean();
