@@ -167,6 +167,14 @@ export const crearHerramientasPublicas = ({
           .filter(Boolean)
           .join(" ");
       }
+      if (encontrados.ratonaYElevable) {
+        respuesta.indicacion = [
+          respuesta.indicacion,
+          "El cliente pidió mesa ratona y las mesas elevables también lo son: no contestes con un solo modelo. Nombrale las opciones de los dos tipos (ratonas y elevables, por ejemplo cada modelo elevable) y preguntale cuál le interesa.",
+        ]
+          .filter(Boolean)
+          .join(" ");
+      }
       return respuesta;
     },
 
