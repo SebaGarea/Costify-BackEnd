@@ -220,4 +220,42 @@ describe('busquedaCatalogo (búsqueda tolerante del bot)', () => {
       expect(r.hayMas).to.equal(true);
     });
   });
+
+  describe('mesa ratona: incluye las elevables (otra categoría en Costify)', () => {
+    const mesa = (id, nombre, catalogo) => ({ _id: id, nombre, modelo: nombre, variante: '', catalogo });
+    const M = [
+      mesa('kubik', 'Mesa Ratona Kubik', 'mesa ratona'),
+      mesa('kiri', 'Mesa Elevable Kiri-Khan Mezcla Duras', 'mesa elevable'),
+      mesa('bankok', 'Mesa Elevable Bankok Paraiso', 'mesa elevable'),
+      mesa('nord', 'Mesa Guayubira Nord', 'mesa'),
+      mesa('arrime', 'Mesa de Arrime 50', 'mesa de arrime'),
+    ];
+    const buscar = (texto, opciones) => buscarEnCatalogo(texto, M, opciones);
+
+    for (const consulta of ['mesa ratona', 'ratona', 'Mesas ratonas', 'hola, me interesa la mesa ratona']) {
+      it(`"${consulta}" trae la ratona y las elevables, y avisa que hay de los dos tipos`, () => {
+        const r = buscar(consulta);
+        expect(r.ids).to.have.members(['kubik', 'kiri', 'bankok']);
+        if (consulta.toLowerCase().includes('mesa')) expect(r.ids[0]).to.equal('kubik');
+        expect(r.ratonaYElevable).to.equal(true);
+      });
+    }
+
+    it('con muchas coincidencias igual queda una elevable a la vista', () => {
+      const r = buscar('mesa ratona', { max: 2 });
+      expect(r.ids).to.deep.equal(['kubik', 'bankok']);
+      expect(r.hayMas).to.equal(true);
+      expect(r.ratonaYElevable).to.equal(true);
+    });
+
+    it('quien pide un modelo o la elevable recibe solo eso', () => {
+      expect(buscar('mesa ratona kubik').ids).to.deep.equal(['kubik']);
+      expect(buscar('mesa ratona kirikan').ids).to.deep.equal(['kiri']);
+      expect(buscar('mesa elevable').ids).to.have.members(['kiri', 'bankok']);
+      expect(buscar('mesa ratona elevable').ids).to.have.members(['kiri', 'bankok']);
+      for (const c of ['mesa ratona kubik', 'mesa elevable', 'mesa ratona elevable']) {
+        expect(buscar(c), c).to.not.have.property('ratonaYElevable');
+      }
+    });
+  });
 });

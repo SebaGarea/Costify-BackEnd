@@ -62,6 +62,17 @@ describe("Integración (Mongo real) - herramientas públicas del bot", function 
     expect(todas.map((p) => p.id)).to.have.members([ids.paraiso, ids.pino]); // ni la oculta ni la inactiva
   });
 
+  it("\"mesa ratona\" trae también la elevable, que es otra categoría", async () => {
+    const elevable = await ProductoModel.create({ nombre: "Mesa Elevable Kiri-Khan", catalogo: "mesa elevable", modelo: "elevable", precio: 400000 });
+    try {
+      const r = await h.executeTool("buscarProductos", { texto: "mesa ratona" });
+      expect(r.productos.map((p) => p.id)).to.have.members([ids.paraiso, ids.pino, elevable._id.toString()]);
+      expect(r.indicacion).to.include("preguntale cuál le interesa");
+    } finally {
+      await elevable.deleteOne();
+    }
+  });
+
   it("plurales y palabras vacías: \"¿tenés sillones?\" encuentra el sillón viejo", async () => {
     const r = await buscar("¿tenés sillones?");
     expect(r.map((p) => p.nombre)).to.deep.equal(["Sillón viejo"]);

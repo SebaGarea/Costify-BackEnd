@@ -104,6 +104,20 @@ const similitud = (palabra, { palabras, pegado, inicios, fines }) => {
   return mejor;
 };
 
+/** Palabras del catálogo de un producto, sin las vacías y en singular ("Mesa de arrime" → mesa, arrime). */
+const palabrasCatalogo = (p) =>
+  normalizar(p.catalogo)
+    .split(" ")
+    .filter((w) => w && !PALABRAS_VACIAS.has(w))
+    .map(singular);
+
+// Las mesas elevables también son mesas ratonas para el cliente, aunque en Costify sean otra categoría:
+// quien busca "mesa ratona" tiene que ver las dos. Solo afecta a la búsqueda del bot.
+const esElevable = (producto) => {
+  const cat = palabrasCatalogo(producto);
+  return cat.includes("mesa") && cat.includes("elevable");
+};
+
 /** Campos de un producto donde se busca: nombre, modelo, variante (madera), catálogo y opciones. */
 export const textoBuscable = (producto = {}) => {
   const opciones = (Array.isArray(producto.variantes) ? producto.variantes : []).map((v) => v?.nombre);
@@ -114,6 +128,7 @@ export const textoBuscable = (producto = {}) => {
     .split(" ")
     .filter((p) => p && !PALABRAS_VACIAS.has(p))
     .map(singular);
+  if (esElevable(producto)) palabras.push("ratona");
   const inicios = new Set();
   const fines = new Set();
   let posicion = 0;
@@ -130,13 +145,6 @@ const claveFamilia = (p) => normalizar(p.modelo || p.nombre).replace(/ /g, "");
 // "Tipo" de producto para agrupar cuando hay demasiados resultados: su catálogo ("mesa de arrime", "mesa elevable").
 const claveCatalogo = (p) => normalizar(p.catalogo || p.nombre).replace(/ /g, "");
 
-/** Palabras del catálogo de un producto, sin las vacías y en singular ("Mesa de arrime" → mesa, arrime). */
-const palabrasCatalogo = (p) =>
-  normalizar(p.catalogo)
-    .split(" ")
-    .filter((w) => w && !PALABRAS_VACIAS.has(w))
-    .map(singular);
-
 /**
  * ¿El catálogo del producto está dentro de lo que se buscó? ("mesa" y "mesa de comedor" ↔ catálogo "mesa";
  * "mesa" no coincide con el catálogo "mesa de arrime", que además pide "arrime").
@@ -152,9 +160,21 @@ const catalogoEsLoBuscado = (producto, palabras) => {
  * - Si no, y hay coincidencia con parte de las palabras: devuelve esos y TODA su familia (mismo modelo),
  *   para que el cliente elija la variante, y marca `parcial` con las palabras que no encontró.
  * - Más coincidencias que `max`: se agrupan por tipo (catálogo) y se avisa con `hayMas`/`total`/`masDelMismoTipo`.
+ * - Las mesas elevables cuentan como ratonas; si salen de las dos, avisa con `ratonaYElevable`.
  * @returns {null | {ids: string[], parcial: boolean, noEncontrado: string[], total: number, hayMas: boolean, masDelMismoTipo: Object<string, number>}}  null = no había nada que buscar
  */
-export const buscarEnCatalogo = (texto, productos = [], { max = 12 } = {}) => {
+export const buscarEnCatalogo = (texto, productos = [], opciones = {}) => {
+  const resultado = buscar(texto, productos, opciones);
+  if (!resultado) return resultado;
+  const palabras = palabrasDeBusqueda(texto);
+  if (!palabras.includes("ratona") || palabras.includes("elevable")) return resultado;
+  const elegidos = new Set(resultado.ids);
+  const visibles = productos.filter((p) => elegidos.has(String(p._id)));
+  const hayDeLasDos = visibles.some(esElevable) && visibles.some((p) => !esElevable(p));
+  return hayDeLasDos ? { ...resultado, ratonaYElevable: true } : resultado;
+};
+
+const buscar = (texto, productos, { max = 12 }) => {
   const palabras = palabrasDeBusqueda(texto);
   if (!palabras.length) return null;
 
